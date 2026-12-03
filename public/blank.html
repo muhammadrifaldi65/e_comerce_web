@@ -29,6 +29,8 @@
 
     <!-- Custom stlylesheet -->
     <link type="text/css" rel="stylesheet" href="css/style.css" />
+    <link type="text/css" rel="stylesheet" href="css/payment.css" />
+    <link type="text/css" rel="stylesheet" href="css/theme.css" />
 
     <!-- HTML5 shim and Respond.js for IE8 support of HTML5 elements and media queries -->
     <!-- WARNING: Respond.js doesn't work if you view the page via file:// -->
@@ -360,25 +362,10 @@
           <!-- row -->
           <div class="row">
             <div class="col-md-12 text-center">
-              <ul class="footer-payments">
-                <li>
-                  <a href="#"><i class="fa fa-cc-visa"></i></a>
-                </li>
-                <li>
-                  <a href="#"><i class="fa fa-credit-card"></i></a>
-                </li>
-                <li>
-                  <a href="#"><i class="fa fa-cc-paypal"></i></a>
-                </li>
-                <li>
-                  <a href="#"><i class="fa fa-cc-mastercard"></i></a>
-                </li>
-                <li>
-                  <a href="#"><i class="fa fa-cc-discover"></i></a>
-                </li>
-                <li>
-                  <a href="#"><i class="fa fa-cc-amex"></i></a>
-                </li>
+              <ul class="footer-payments pay-badges" aria-label="Metode pembayaran">
+                <li><a href="checkout.html"><i class="fa fa-qrcode"></i> QRIS</a></li>
+                <li><a href="checkout.html"><i class="fa fa-university"></i> Transfer Bank</a></li>
+                <li><a href="checkout.html"><i class="fa fa-money"></i> COD</a></li>
               </ul>
               <span class="copyright">
                 <a href="https://templatespoint.net" target="_blank"
@@ -403,7 +390,9 @@
     <script src="js/jquery.zoom.min.js"></script>
     <script src="js/main.js"></script>
     <script src="js/bahasa-indonesia.js"></script>
+    <script src="js/analytics.js"></script>
     <script src="js/falstore.js"></script>
   <script src="js/search-ui.js"></script>
+    <script src="js/theme.js"></script>
   </body>
 </html>

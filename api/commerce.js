@@ -94,7 +94,11 @@ function normalizeItems(items) {
   }
   return [...quantities].map(([id,quantity]) => ({id,quantity}));
 }
-function install(app, db, auth, adminOnly, presentProduct = async p => p) {
+function install(app, db, auth, adminOnly, presentProduct = async p => p, productCacheReady = Promise.resolve(null)) {
+  const invalidateCatalog = async () => {
+    const productCache = await productCacheReady;
+    if (productCache) await productCache.invalidate();
+  };
   const route = fn => async (req,res,next) => { try { res.set('Cache-Control','no-store'); await fn(req,res); } catch (error) { if (error.code === '23505') return res.status(409).json({error:'Nama atau slug sudah digunakan.'}); if (error.code === '23503' || error.code === '23001') return res.status(409).json({error:'Data masih digunakan atau target tidak ditemukan.'}); next(error); } };
   const metadata = table => db.prepare(`SELECT m.id,m.name,m.slug,COUNT(p.id)::int AS "productCount" FROM ${table} m LEFT JOIN products p ON p.${table === 'categories' ? 'category' : 'brand'}_id = m.id GROUP BY m.id ORDER BY lower(m.name),m.id`).all();
   app.get('/api/catalog/meta',route(async (_req,res) => res.json({categories:await metadata('categories'),brands:await metadata('brands')})));
@@ -121,11 +125,12 @@ function install(app, db, auth, adminOnly, presentProduct = async p => p) {
       const body = {...current,...req.body}, name = text(body.name,120,true), value = slug(body.slug || name);
       if (!value || value.length > 150) throw fail('Slug tidak valid.');
       const row = updating ? await db.prepare(`UPDATE ${table} SET name = ?,slug = ? WHERE id = ? RETURNING *`).get(name,value,id) : await db.prepare(`INSERT INTO ${table}(name,slug) VALUES (?,?) RETURNING *`).get(name,value);
+      await invalidateCatalog();
       res.status(updating ? 200 : 201).json({[singular]:row});
     });
     app.post(`/api/admin/${table}`,auth(),adminOnly,save(false));
     app.put(`/api/admin/${table}/:id`,auth(),adminOnly,save(true));
-    app.delete(`/api/admin/${table}/:id`,auth(),adminOnly,route(async (req,res) => { const result = await db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(integer(req.params.id)); if (!result.changes) throw fail('Data tidak ditemukan.',404); res.status(204).end(); }));
+    app.delete(`/api/admin/${table}/:id`,auth(),adminOnly,route(async (req,res) => { const result = await db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(integer(req.params.id)); if (!result.changes) throw fail('Data tidak ditemukan.',404); await invalidateCatalog(); res.status(204).end(); }));
   }
   app.get('/api/admin/promotions',auth(),adminOnly,route(async (_req,res) => res.json({promotions:(await db.prepare('SELECT * FROM promotions ORDER BY sort_order,id').all()).map(promotion)})));
   const savePromotion = updating => route(async (req,res) => {
@@ -145,10 +150,11 @@ function install(app, db, auth, adminOnly, presentProduct = async p => p) {
     if (!await db.prepare(`SELECT id FROM ${table} WHERE id = ?`).get(targetId)) throw fail('Target promo tidak ditemukan.');
     const values = [title,description,image,link,sortOrder,p.enabled,p.startsAt,p.endsAt,p.targetType === 'product' ? targetId : null,p.targetType === 'category' ? targetId : null,p.discountType,discountValue];
     const row = updating ? await db.prepare('UPDATE promotions SET title=?,description=?,image=?,link=?,sort_order=?,enabled=?,starts_at=?,ends_at=?,product_id=?,category_id=?,discount_type=?,discount_value=? WHERE id=? RETURNING *').get(...values,id) : await db.prepare('INSERT INTO promotions(title,description,image,link,sort_order,enabled,starts_at,ends_at,product_id,category_id,discount_type,discount_value) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *').get(...values);
+    await invalidateCatalog();
     res.status(updating ? 200 : 201).json({promotion:promotion(row)});
   });
   app.post('/api/admin/promotions',auth(),adminOnly,savePromotion(false));
   app.put('/api/admin/promotions/:id',auth(),adminOnly,savePromotion(true));
-  app.delete('/api/admin/promotions/:id',auth(),adminOnly,route(async (req,res) => { const result = await db.prepare('DELETE FROM promotions WHERE id = ?').run(integer(req.params.id)); if (!result.changes) throw fail('Promo tidak ditemukan.',404); res.status(204).end(); }));
+  app.delete('/api/admin/promotions/:id',auth(),adminOnly,route(async (req,res) => { const result = await db.prepare('DELETE FROM promotions WHERE id = ?').run(integer(req.params.id)); if (!result.changes) throw fail('Data tidak ditemukan.',404); await invalidateCatalog(); res.status(204).end(); }));
 }
 module.exports = {migrate,install,priceProduct,loadPromotions,listProducts,getProduct,paging,integer};

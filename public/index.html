@@ -29,6 +29,8 @@
 
     <!-- Custom stlylesheet -->
     <link type="text/css" rel="stylesheet" href="css/style.css" />
+    <link type="text/css" rel="stylesheet" href="css/payment.css" />
+    <link type="text/css" rel="stylesheet" href="css/theme.css" />
 
     <!-- HTML5 shim and Respond.js for IE8 support of HTML5 elements and media queries -->
     <!-- WARNING: Respond.js doesn't work if you view the page via file:// -->
@@ -205,6 +207,49 @@
       <!-- /container -->
     </nav>
     <!-- /NAVIGATION -->
+    <!-- HERO -->
+    <section class="hero">
+      <div class="container">
+        <div class="hero-grid">
+          <div class="hero-copy">
+            <span class="hero-kicker"><i class="fa fa-bolt"></i> Toko elektronik dari Banjarmasin</span>
+            <h1>Gadget impian,<br><span>harga bersahabat.</span></h1>
+            <p>Laptop, kamera, smartphone, dan aksesori pilihan. Bayar mudah lewat QRIS, transfer bank, atau COD — gratis ongkir ke seluruh Indonesia.</p>
+            <div class="hero-actions">
+              <a class="primary-btn" href="store.html">Belanja Sekarang <i class="fa fa-arrow-right"></i></a>
+              <a class="btn-outline is-light" href="account.html">Lacak Pesanan</a>
+            </div>
+            <ul class="hero-points">
+              <li><strong>Lacak</strong><span>Status &amp; resi</span></li>
+              <li><strong>Gratis</strong><span>Ongkos kirim</span></li>
+              <li><strong>3 cara</strong><span>QRIS · Bank · COD</span></li>
+            </ul>
+          </div>
+          <div class="hero-visual" aria-hidden="true">
+            <div class="hero-circle"></div>
+            <img class="hero-img hero-img-main" src="img/product03.png" alt="">
+            <img class="hero-img hero-img-a" src="img/product02.png" alt="">
+            <img class="hero-img hero-img-b" src="img/product04.png" alt="">
+            <div class="hero-tag"><i class="fa fa-truck"></i><div><small>Untuk semua pesanan</small><strong>Gratis ongkir</strong></div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <!-- /HERO -->
+
+    <!-- BENEFITS -->
+    <div class="benefits">
+      <div class="container">
+        <ul class="benefit-list">
+          <li><i class="fa fa-truck"></i><div><strong>Gratis Ongkir</strong><span>Ke seluruh Indonesia</span></div></li>
+          <li><i class="fa fa-qrcode"></i><div><strong>Bayar Mudah</strong><span>QRIS, Transfer Bank, COD</span></div></li>
+          <li><i class="fa fa-shield"></i><div><strong>Belanja Aman</strong><span>Pembayaran diverifikasi admin</span></div></li>
+          <li><i class="fa fa-headphones"></i><div><strong>Siap Membantu</strong><span>Via WhatsApp &amp; email</span></div></li>
+        </ul>
+      </div>
+    </div>
+    <!-- /BENEFITS -->
+
 
     <!-- SECTION -->
     <div class="section">
@@ -542,25 +587,10 @@
           <!-- row -->
           <div class="row">
             <div class="col-md-12 text-center">
-              <ul class="footer-payments">
-                <li>
-                  <a href="#"><i class="fa fa-cc-visa"></i></a>
-                </li>
-                <li>
-                  <a href="#"><i class="fa fa-credit-card"></i></a>
-                </li>
-                <li>
-                  <a href="#"><i class="fa fa-cc-paypal"></i></a>
-                </li>
-                <li>
-                  <a href="#"><i class="fa fa-cc-mastercard"></i></a>
-                </li>
-                <li>
-                  <a href="#"><i class="fa fa-cc-discover"></i></a>
-                </li>
-                <li>
-                  <a href="#"><i class="fa fa-cc-amex"></i></a>
-                </li>
+              <ul class="footer-payments pay-badges" aria-label="Metode pembayaran">
+                <li><a href="checkout.html"><i class="fa fa-qrcode"></i> QRIS</a></li>
+                <li><a href="checkout.html"><i class="fa fa-university"></i> Transfer Bank</a></li>
+                <li><a href="checkout.html"><i class="fa fa-money"></i> COD</a></li>
               </ul>
               <span class="copyright">
                 <a href="https://templatespoint.net" target="_blank"
@@ -585,9 +615,11 @@
     <script src="js/jquery.zoom.min.js"></script>
     <script src="js/main.js"></script>
     <script src="js/bahasa-indonesia.js"></script>
+    <script src="js/analytics.js"></script>
     <script src="js/falstore.js"></script>
     <script src="js/catalog-api.js"></script>
     <script src="js/search-ui.js"></script>
     <script src="js/currency.js"></script>
+    <script src="js/theme.js"></script>
   </body>
 </html>

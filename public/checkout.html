@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <!-- The above 3 meta tags *must* come first in the head; any other head content must come *after* these tags -->
 
-    <title>Falstore</title>
+    <title>Checkout | Falstore</title>
 
     <!-- Google font -->
     <link
@@ -29,6 +29,8 @@
 
     <!-- Custom stlylesheet -->
     <link type="text/css" rel="stylesheet" href="css/style.css" />
+    <link type="text/css" rel="stylesheet" href="css/payment.css" />
+    <link type="text/css" rel="stylesheet" href="css/theme.css" />
 
     <!-- HTML5 shim and Respond.js for IE8 support of HTML5 elements and media queries -->
     <!-- WARNING: Respond.js doesn't work if you view the page via file:// -->
@@ -215,7 +217,7 @@
           <div class="col-md-12">
             <h3 class="breadcrumb-header">Checkout</h3>
             <ul class="breadcrumb-tree">
-              <li><a href="#">Home</a></li>
+              <li><a href="index.html">Home</a></li>
               <li class="active">Checkout</li>
             </ul>
           </div>
@@ -227,278 +229,121 @@
     <!-- /BREADCRUMB -->
 
     <!-- SECTION -->
-    <div class="section">
+    <div class="section checkout-section">
       <!-- container -->
       <div class="container">
+        <ol class="checkout-steps" aria-label="Tahapan belanja">
+          <li class="done"><span>1</span>Keranjang</li>
+          <li class="current" data-step="checkout"><span>2</span>Data &amp; Pembayaran</li>
+          <li data-step="pay"><span>3</span>Selesaikan Pembayaran</li>
+        </ol>
+        <p id="checkout-message" class="checkout-alert" role="alert" hidden></p>
         <!-- row -->
-        <div class="row">
+        <div class="row" id="checkout-form-view">
           <div class="col-md-7">
-            <!-- Billing Details -->
-            <div class="billing-details">
-              <div class="section-title">
-                <h3 class="title">Billing address</h3>
-              </div>
-              <div class="form-group">
-                <input
-                  class="input"
-                  type="text"
-                  name="first-name"
-                  placeholder="First Name"
-                />
-              </div>
-              <div class="form-group">
-                <input
-                  class="input"
-                  type="text"
-                  name="last-name"
-                  placeholder="Last Name"
-                />
-              </div>
-              <div class="form-group">
-                <input
-                  class="input"
-                  type="email"
-                  name="email"
-                  placeholder="Email"
-                />
-              </div>
-              <div class="form-group">
-                <input
-                  class="input"
-                  type="text"
-                  name="address"
-                  placeholder="Address"
-                />
-              </div>
-              <div class="form-group">
-                <input
-                  class="input"
-                  type="text"
-                  name="city"
-                  placeholder="City"
-                />
-              </div>
-              <div class="form-group">
-                <input
-                  class="input"
-                  type="text"
-                  name="country"
-                  placeholder="Country"
-                />
-              </div>
-              <div class="form-group">
-                <input
-                  class="input"
-                  type="text"
-                  name="zip-code"
-                  placeholder="ZIP Code"
-                />
-              </div>
-              <div class="form-group">
-                <input
-                  class="input"
-                  type="tel"
-                  name="tel"
-                  placeholder="Telephone"
-                />
-              </div>
-              <div class="form-group">
-                <div class="input-checkbox">
-                  <input type="checkbox" id="create-account" />
-                  <label for="create-account">
-                    <span></span>
-                    Create Account?
-                  </label>
-                  <div class="caption">
-                    <p>
-                      Lorem ipsum dolor sit amet, consectetur adipisicing elit,
-                      sed do eiusmod tempor incididunt.
-                    </p>
-                    <input
-                      class="input"
-                      type="password"
-                      name="password"
-                      placeholder="Enter Your Password"
-                    />
-                  </div>
+            <!-- Shipping Details -->
+            <div class="checkout-card billing-details">
+              <div class="checkout-card-head">
+                <span class="checkout-card-icon"><i class="fa fa-map-marker"></i></span>
+                <div>
+                  <h3>Alamat Pengiriman</h3>
+                  <p>Pesanan akan dikirim ke alamat ini.</p>
                 </div>
               </div>
-            </div>
-            <!-- /Billing Details -->
-
-            <!-- Shiping Details -->
-            <div class="shiping-details">
-              <div class="section-title">
-                <h3 class="title">Shiping address</h3>
+              <div class="form-grid-2">
+                <div class="form-group">
+                  <label for="f-first-name">Nama depan</label>
+                  <input id="f-first-name" class="input" type="text" name="first-name" autocomplete="given-name" maxlength="60" required />
+                </div>
+                <div class="form-group">
+                  <label for="f-last-name">Nama belakang <small>(opsional)</small></label>
+                  <input id="f-last-name" class="input" type="text" name="last-name" autocomplete="family-name" maxlength="59" />
+                </div>
+                <div class="form-group">
+                  <label for="f-email">Email</label>
+                  <input id="f-email" class="input" type="email" name="email" autocomplete="email" maxlength="254" required />
+                </div>
+                <div class="form-group">
+                  <label for="f-tel">Nomor HP / WhatsApp</label>
+                  <input id="f-tel" class="input" type="tel" name="tel" autocomplete="tel" inputmode="tel" pattern="\+?[0-9][0-9\s\-]{5,29}" maxlength="30" placeholder="08xxxxxxxxxx" required />
+                </div>
+                <div class="form-group span-2">
+                  <label for="f-address">Alamat lengkap</label>
+                  <input id="f-address" class="input" type="text" name="address" autocomplete="street-address" maxlength="1000" placeholder="Nama jalan, nomor rumah, RT/RW, kelurahan" required />
+                </div>
+                <div class="form-group">
+                  <label for="f-city">Kota / Kabupaten</label>
+                  <input id="f-city" class="input" type="text" name="city" autocomplete="address-level2" maxlength="120" required />
+                </div>
+                <div class="form-group">
+                  <label for="f-zip">Kode pos</label>
+                  <input id="f-zip" class="input" type="text" name="zip-code" autocomplete="postal-code" inputmode="numeric" maxlength="20" required />
+                </div>
+                <input type="hidden" name="country" value="Indonesia" />
               </div>
-              <div class="input-checkbox">
-                <input type="checkbox" id="shiping-address" />
-                <label for="shiping-address">
-                  <span></span>
-                  Ship to a diffrent address?
-                </label>
-                <div class="caption">
-                  <div class="form-group">
-                    <input
-                      class="input"
-                      type="text"
-                      name="first-name"
-                      placeholder="First Name"
-                    />
-                  </div>
-                  <div class="form-group">
-                    <input
-                      class="input"
-                      type="text"
-                      name="last-name"
-                      placeholder="Last Name"
-                    />
-                  </div>
-                  <div class="form-group">
-                    <input
-                      class="input"
-                      type="email"
-                      name="email"
-                      placeholder="Email"
-                    />
-                  </div>
-                  <div class="form-group">
-                    <input
-                      class="input"
-                      type="text"
-                      name="address"
-                      placeholder="Address"
-                    />
-                  </div>
-                  <div class="form-group">
-                    <input
-                      class="input"
-                      type="text"
-                      name="city"
-                      placeholder="City"
-                    />
-                  </div>
-                  <div class="form-group">
-                    <input
-                      class="input"
-                      type="text"
-                      name="country"
-                      placeholder="Country"
-                    />
-                  </div>
-                  <div class="form-group">
-                    <input
-                      class="input"
-                      type="text"
-                      name="zip-code"
-                      placeholder="ZIP Code"
-                    />
-                  </div>
-                  <div class="form-group">
-                    <input
-                      class="input"
-                      type="tel"
-                      name="tel"
-                      placeholder="Telephone"
-                    />
-                  </div>
+              <div class="form-group order-notes">
+                <label for="f-notes">Catatan untuk penjual <small>(opsional)</small></label>
+                <textarea id="f-notes" class="input" maxlength="1000" placeholder="Contoh: warna, patokan alamat, atau jam pengiriman"></textarea>
+              </div>
+            </div>
+
+            <!-- Payment method -->
+            <div class="checkout-card">
+              <div class="checkout-card-head">
+                <span class="checkout-card-icon"><i class="fa fa-credit-card"></i></span>
+                <div>
+                  <h3>Metode Pembayaran</h3>
+                  <p>Pilih cara bayar yang paling nyaman untuk Anda.</p>
                 </div>
               </div>
+              <div class="pay-options payment-method" role="radiogroup" aria-label="Metode pembayaran">
+                <p class="muted">Memuat metode pembayaran…</p>
+              </div>
             </div>
-            <!-- /Shiping Details -->
-
-            <!-- Order notes -->
-            <div class="order-notes">
-              <textarea class="input" placeholder="Order Notes"></textarea>
-            </div>
-            <!-- /Order notes -->
           </div>
 
           <!-- Order Details -->
-          <div class="col-md-5 order-details">
-            <div class="section-title text-center">
-              <h3 class="title">Your Order</h3>
-            </div>
-            <div class="order-summary">
-              <div class="order-col">
-                <div><strong>PRODUCT</strong></div>
-                <div><strong>TOTAL</strong></div>
+          <div class="col-md-5">
+            <div class="order-details checkout-sticky">
+              <div class="section-title text-center">
+                <h3 class="title">Ringkasan Pesanan</h3>
               </div>
-              <div class="order-products">
+              <div class="order-summary">
                 <div class="order-col">
-                  <div>1x Product Name Goes Here</div>
-                  <div>$980.00</div>
+                  <div><strong>PRODUK</strong></div>
+                  <div><strong>SUBTOTAL</strong></div>
+                </div>
+                <div class="order-products"></div>
+                <div class="order-col">
+                  <div>Pengiriman</div>
+                  <div><strong>GRATIS</strong></div>
                 </div>
                 <div class="order-col">
-                  <div>2x Product Name Goes Here</div>
-                  <div>$980.00</div>
+                  <div><strong>TOTAL</strong></div>
+                  <div><strong class="order-total">—</strong></div>
                 </div>
               </div>
-              <div class="order-col">
-                <div>Shiping</div>
-                <div><strong>FREE</strong></div>
-              </div>
-              <div class="order-col">
-                <div><strong>TOTAL</strong></div>
-                <div><strong class="order-total">$2940.00</strong></div>
-              </div>
-            </div>
-            <div class="payment-method">
-              <div class="input-radio">
-                <input type="radio" name="payment" id="payment-1" />
-                <label for="payment-1">
+              <div class="input-checkbox">
+                <input type="checkbox" id="terms" />
+                <label for="terms">
                   <span></span>
-                  Direct Bank Transfer
+                  Saya telah memeriksa pesanan dan alamat pengiriman.
                 </label>
-                <div class="caption">
-                  <p>
-                    Lorem ipsum dolor sit amet, consectetur adipisicing elit,
-                    sed do eiusmod tempor incididunt ut labore et dolore magna
-                    aliqua.
-                  </p>
-                </div>
               </div>
-              <div class="input-radio">
-                <input type="radio" name="payment" id="payment-2" />
-                <label for="payment-2">
-                  <span></span>
-                  Cheque Payment
-                </label>
-                <div class="caption">
-                  <p>
-                    Lorem ipsum dolor sit amet, consectetur adipisicing elit,
-                    sed do eiusmod tempor incididunt ut labore et dolore magna
-                    aliqua.
-                  </p>
-                </div>
-              </div>
-              <div class="input-radio">
-                <input type="radio" name="payment" id="payment-3" />
-                <label for="payment-3">
-                  <span></span>
-                  Paypal System
-                </label>
-                <div class="caption">
-                  <p>
-                    Lorem ipsum dolor sit amet, consectetur adipisicing elit,
-                    sed do eiusmod tempor incididunt ut labore et dolore magna
-                    aliqua.
-                  </p>
-                </div>
-              </div>
+              <button type="button" class="primary-btn order-submit">Buat Pesanan</button>
+              <ul class="trust-list">
+                <li><i class="fa fa-shield"></i> Pembayaran diverifikasi manual oleh admin</li>
+                <li><i class="fa fa-truck"></i> Gratis ongkir ke seluruh Indonesia</li>
+                <li><i class="fa fa-undo"></i> Pesanan dapat dibatalkan sebelum dibayar</li>
+              </ul>
             </div>
-            <div class="input-checkbox">
-              <input type="checkbox" id="terms" />
-              <label for="terms">
-                <span></span>
-                I've read and accept the <a href="#">terms & conditions</a>
-              </label>
-            </div>
-            <a href="#" class="primary-btn order-submit">Place order</a>
           </div>
           <!-- /Order Details -->
         </div>
         <!-- /row -->
+
+        <!-- Payment view (setelah pesanan dibuat) -->
+        <div class="row" id="payment-view" hidden tabindex="-1"></div>
       </div>
       <!-- /container -->
     </div>
@@ -626,25 +471,10 @@
           <!-- row -->
           <div class="row">
             <div class="col-md-12 text-center">
-              <ul class="footer-payments">
-                <li>
-                  <a href="#"><i class="fa fa-cc-visa"></i></a>
-                </li>
-                <li>
-                  <a href="#"><i class="fa fa-credit-card"></i></a>
-                </li>
-                <li>
-                  <a href="#"><i class="fa fa-cc-paypal"></i></a>
-                </li>
-                <li>
-                  <a href="#"><i class="fa fa-cc-mastercard"></i></a>
-                </li>
-                <li>
-                  <a href="#"><i class="fa fa-cc-discover"></i></a>
-                </li>
-                <li>
-                  <a href="#"><i class="fa fa-cc-amex"></i></a>
-                </li>
+              <ul class="footer-payments pay-badges" aria-label="Metode pembayaran">
+                <li><a href="checkout.html"><i class="fa fa-qrcode"></i> QRIS</a></li>
+                <li><a href="checkout.html"><i class="fa fa-university"></i> Transfer Bank</a></li>
+                <li><a href="checkout.html"><i class="fa fa-money"></i> COD</a></li>
               </ul>
               <span class="copyright">
                 <a href="https://templatespoint.net" target="_blank"
@@ -669,9 +499,11 @@
     <script src="js/jquery.zoom.min.js"></script>
     <script src="js/main.js"></script>
     <script src="js/bahasa-indonesia.js"></script>
+    <script src="js/analytics.js"></script>
     <script src="js/falstore.js"></script>
     <script src="js/checkout-api.js"></script>
     <script src="js/search-ui.js"></script>
     <script src="js/currency.js"></script>
+    <script src="js/theme.js"></script>
   </body>
 </html>

@@ -3,17 +3,88 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dashboard Admin | Falstore</title>
-  <link rel="stylesheet" href="css/bootstrap.min.css"><link rel="stylesheet" href="css/font-awesome.min.css"><link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/bootstrap.min.css"><link rel="stylesheet" href="css/font-awesome.min.css"><link rel="stylesheet" href="css/style.css"><link rel="stylesheet" href="css/payment.css">
   <style>
     body{background:#f4f6f8}.admin-shell{padding:32px 0}.admin-card{background:#fff;padding:24px;margin-bottom:24px;border:1px solid #e5e7eb;min-width:0}.admin-card h2,.admin-card h3{margin-top:0}.admin-top,.admin-actions,.admin-nav,.filters,.pager{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.admin-top{justify-content:space-between}.admin-nav{margin-top:20px}.admin-nav a{padding:10px 14px;border-bottom:3px solid #d10024}.stats,.form-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}.form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.stat{padding:18px;background:#15161d;color:#fff;overflow-wrap:anywhere}.stat strong{display:block;font-size:24px}.admin-form label{display:block;width:100%;margin:0 0 14px}.admin-form .input,.admin-form textarea{display:block;width:100%;margin-top:6px}.admin-form textarea{min-height:100px;padding:10px}.admin-form input[type=checkbox]{margin-right:6px}.admin-form input[type=file]{max-width:100%;margin-top:6px}.wide{grid-column:1/-1}.muted{color:#5c616c}.error{color:#991b1b;background:#fee2e2;padding:12px}.success{color:#166534;background:#dcfce7;padding:12px}#message:empty{display:none}#message{position:sticky;top:0;z-index:10;margin-bottom:16px;overflow-wrap:anywhere}.table-scroll{overflow-x:auto;max-width:100%;margin:16px 0}.admin-table{width:100%;min-width:580px;border-collapse:collapse}.admin-table th,.admin-table td{padding:12px 10px;border-bottom:1px solid #ddd;text-align:left;vertical-align:top}.admin-table td{overflow-wrap:anywhere;max-width:320px}.admin-table img{width:56px;height:56px;object-fit:contain}.admin-table button,.pager button,.filters button{padding:10px 16px}.filters label{flex:1 1 170px;min-width:0}.filters .input{width:100%;margin-top:5px}.filters{margin:16px 0}.admin-shell button{min-height:44px;white-space:normal}.admin-shell button:disabled{opacity:.55;cursor:not-allowed}.admin-shell :focus-visible{outline:3px solid #d10024;outline-offset:3px}.admin-shell section{scroll-margin-top:60px}.admin-shell p,.admin-shell h1,.admin-shell h2,.admin-shell h3{overflow-wrap:anywhere}.order-detail{padding:18px;border:1px solid #ddd;margin-top:16px}.order-detail summary{cursor:pointer;font-weight:700;padding:10px 0}.pager{justify-content:flex-end}.image-preview{max-height:100px;max-width:100%;object-fit:contain;margin-bottom:12px}[hidden]{display:none!important}@media(max-width:767px){.admin-shell{padding:16px 0}.admin-card{padding:16px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.form-grid{grid-template-columns:minmax(0,1fr)}.admin-top h1{font-size:26px}.admin-nav{gap:4px}.admin-nav a{padding:10px}.admin-actions>*{flex:1 1 auto}}@media(prefers-reduced-motion:reduce){.admin-shell *{scroll-behavior:auto!important;transition:none!important}}
-  </style>
+  .pay-set-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.pay-set{border:1px solid #e5e7eb;border-radius:8px;padding:16px;min-width:0}.pay-set legend{font-size:15px;font-weight:700;border:0;width:auto;padding:0 6px;margin:0}.pay-set legend i{color:#d10024}.bank-row{display:grid;grid-template-columns:1fr 1.3fr 1.5fr auto;gap:8px;align-items:end;margin-bottom:10px}.bank-row label{margin:0}.qris-admin-preview{max-width:160px;border:1px solid #ddd;border-radius:6px}.stat.alert{background:#d10024}.order-detail summary{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.order-detail summary .badge-status{font-size:11px}.proof-box img{max-width:280px;max-height:420px;border:1px solid #ddd;border-radius:6px;display:block;margin:10px 0}.pay-admin{background:#f7f8fa;border-radius:8px;padding:14px;margin:12px 0}.pay-admin .admin-actions{margin-top:10px}@media(max-width:767px){.pay-set-grid{grid-template-columns:1fr}.bank-row{grid-template-columns:1fr}}
+  .flow-bar{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:16px 0}.flow-step{background:#f8fafc;border:1px solid #e5e7eb;border-radius:6px;padding:10px;font-size:12px}.flow-step strong{display:block;color:#15161d;margin-bottom:2px}.flow-step.is-final{background:#15161d;color:#fff;border-color:#15161d}.flow-step.is-final strong{color:#fff}.kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:16px 0}.kpi-card{border:1px solid #e5e7eb;border-radius:8px;padding:16px;background:#fff}.kpi-card.is-dark{background:#15161d;color:#fff;border-color:#15161d}.kpi-label{font-size:12px;text-transform:uppercase;letter-spacing:.04em;opacity:.8}.kpi-value{font-size:22px;font-weight:700;margin:6px 0}.kpi-value small{font-size:13px;font-weight:500}.kpi-detail{font-size:13px;margin-bottom:8px}.kpi-formula{display:block;font-size:11px;background:#f3f4f6;color:#111827;padding:4px 8px;border-radius:4px}.kpi-card.is-dark .kpi-formula{background:#272936;color:#e5e7eb}.analytics-grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:16px 0}.analytics-panel{border:1px solid #e5e7eb;border-radius:8px;padding:16px;background:#fff;min-width:0}.analytics-panel-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}.analytics-panel-head h3{margin:0;font-size:16px}.analytics-svg{width:100%;height:auto;display:block}.tab-btn{padding:6px 12px;border:1px solid #d1d5db;background:#fff;border-radius:4px;min-height:34px!important;font-size:12px}.tab-btn.is-active{background:#d10024;color:#fff;border-color:#d10024}.bar-chart-list{display:flex;flex-direction:column;gap:10px}.bar-chart-meta{display:flex;justify-content:space-between;gap:8px;font-size:13px;margin-bottom:4px}.bar-chart-track{height:10px;background:#f1f5f9;border-radius:999px;overflow:hidden}.bar-chart-fill{height:100%;background:#d10024;border-radius:999px}.bar-chart-fill.is-blue{background:#2563eb}.funnel-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:12px 0}.funnel-step{border:1px solid #e5e7eb;border-radius:8px;padding:12px;background:#f9fafb}.funnel-step-head{display:flex;align-items:center;gap:8px;margin-bottom:6px}.funnel-badge{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:999px;background:#2563eb;color:#fff;font-size:12px;font-weight:700}.funnel-num{font-size:18px;font-weight:700;margin-bottom:6px}.funnel-num small{font-size:12px;font-weight:400;color:#6b7280}.insights-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}.insight-item{border-left:4px solid #2563eb;background:#f8fafc;padding:12px 14px;border-radius:6px}.insight-item.is-warning{border-left-color:#d97706;background:#fffbeb}.insight-item.is-danger{border-left-color:#d10024;background:#fef2f2}.insight-item.is-success{border-left-color:#16a34a;background:#f0fdf4}.insight-area{font-size:11px;font-weight:700;text-transform:uppercase;color:#4b5563;margin-bottom:4px}.insight-decision{margin:6px 0 0;font-size:13px}.py-charts-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:12px}.py-chart-card{border:1px solid #e5e7eb;border-radius:8px;padding:10px;background:#fff;margin:0}.py-chart-card img{width:100%;height:auto;display:block}.py-chart-card figcaption{font-size:12px;color:#4b5563;margin-top:6px;text-align:center}@media(max-width:991px){.flow-bar{grid-template-columns:repeat(3,minmax(0,1fr))}.kpi-grid,.funnel-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.analytics-grid-2,.insights-grid,.py-charts-grid{grid-template-columns:1fr}}@media(max-width:600px){.flow-bar,.kpi-grid,.funnel-grid{grid-template-columns:1fr}}</style>
 </head>
 <body>
 <header><div id="header"><div class="container"><div class="header-logo"><a class="logo" href="index.html"><img src="img/logo.png" alt="Falstore"></a></div></div></div></header>
 <main class="admin-shell"><div class="container">
-  <div class="admin-card"><div class="admin-top"><div><h1>Dashboard Admin</h1><p class="muted" id="admin-user"></p></div><button class="primary-btn" id="logout" type="button">Keluar</button></div><nav class="admin-nav" aria-label="Bagian administrasi"><a href="#dashboard">Dashboard</a><a href="#product-section">Produk</a><a href="#categories-section">Kategori</a><a href="#brands-section">Merek</a><a href="#promotions-section">Promo</a><a href="#orders-section">Pesanan</a><a href="#customers-section">Pelanggan</a></nav></div>
+  <div class="admin-card"><div class="admin-top"><div><h1>Dashboard Admin</h1><p class="muted" id="admin-user"></p></div><button class="primary-btn" id="logout" type="button">Keluar</button></div><nav class="admin-nav" aria-label="Bagian administrasi"><a href="#dashboard">Dashboard</a><a href="#analytics-section">Analitik &amp; KPI</a><a href="#product-section">Produk</a><a href="#categories-section">Kategori</a><a href="#brands-section">Merek</a><a href="#promotions-section">Promo</a><a href="#orders-section">Pesanan</a><a href="#customers-section">Pelanggan</a><a href="#payment-settings-section">Pembayaran</a></nav></div>
   <div id="message" role="status" aria-live="polite" tabindex="-1"></div>
   <section class="admin-card" id="dashboard" aria-labelledby="dashboard-title"><div class="admin-top"><h2 id="dashboard-title">Ringkasan toko</h2><button class="primary-btn" type="button" id="refresh-dashboard">Perbarui</button></div><div id="stats" class="stats" aria-live="polite"></div><h3>Status pesanan</h3><div id="order-counts"></div><h3>Stok menipis (≤ 5)</h3><div id="low-stock"></div></section>
+  <section class="admin-card" id="analytics-section" aria-labelledby="analytics-title">
+    <div class="admin-top">
+      <div><h2 id="analytics-title">Analitik Data, ETL &amp; KPI E-Commerce</h2><p class="muted">GA4 &amp; Event Funnel → ETL Data Warehouse → Pandas &amp; Matplotlib → Visualisasi Dashboard → CVR, AOV, CLV → Keputusan</p></div>
+      <div class="admin-actions">
+        <button class="primary-btn" type="button" id="run-etl-btn"><i class="fa fa-refresh"></i> Jalankan ETL Pipeline</button>
+        <button class="primary-btn" type="button" id="run-python-btn"><i class="fa fa-bar-chart"></i> Analisis Python (Pandas &amp; Matplotlib)</button>
+      </div>
+    </div>
+    <div class="flow-bar" aria-label="Alur penerapan analitik data">
+      <div class="flow-step"><strong>1. GA4 &amp; Database</strong><span>Kumpulkan data pengunjung &amp; order</span></div>
+      <div class="flow-step"><strong>2. ETL Pipeline</strong><span>Extract, Transform &amp; Load</span></div>
+      <div class="flow-step"><strong>3. Python / Pandas</strong><span>Hitung penjualan &amp; cleaning</span></div>
+      <div class="flow-step"><strong>4. Visualisasi</strong><span>Line chart, Bar chart &amp; Tableau CSV</span></div>
+      <div class="flow-step"><strong>5. KPI E-Commerce</strong><span>CVR · AOV · CLV</span></div>
+      <div class="flow-step is-final"><strong>6. Keputusan</strong><span>Promo, checkout, stok</span></div>
+    </div>
+    <form id="analytics-filter-form" class="filters">
+      <label>Rentang waktu<select class="input" name="range"><option value="7d">7 hari terakhir</option><option value="30d" selected>30 hari terakhir</option><option value="90d">90 hari terakhir</option><option value="all">Semua waktu</option></select></label>
+      <label>Dari tanggal<input class="input" type="date" name="startDate"></label>
+      <label>Sampai tanggal<input class="input" type="date" name="endDate"></label>
+      <label>Metode pembayaran<select class="input" name="paymentMethod"><option value="">Semua metode</option><option value="qris">QRIS</option><option value="bank">Transfer Bank</option><option value="cod">COD</option></select></label>
+      <label>Kategori produk<select class="input" name="categoryId"><option value="">Semua kategori</option></select></label>
+      <button class="primary-btn" type="submit">Terapkan Filter</button>
+    </form>
+    <div class="admin-actions" style="margin-bottom:14px">
+      <button type="button" class="tab-btn" data-export-csv="transactions"><i class="fa fa-download"></i> Export CSV Transaksi (Tableau/Pandas)</button>
+      <button type="button" class="tab-btn" data-export-csv="daily"><i class="fa fa-download"></i> Export CSV KPI Harian</button>
+      <button type="button" class="tab-btn" data-export-csv="events"><i class="fa fa-download"></i> Export CSV Event GA4</button>
+    </div>
+    <div id="analytics-kpis" class="kpi-grid" aria-live="polite"></div>
+    <h3>Funnel Konversi Pengunjung (GA4 Event Flow)</h3>
+    <div id="analytics-funnel"></div>
+    <div class="analytics-grid-2">
+      <div class="analytics-panel">
+        <div class="analytics-panel-head">
+          <h3>Tren Penjualan (Line Chart)</h3>
+          <div class="admin-actions">
+            <button type="button" class="tab-btn is-active" data-trend-mode="daily">Harian</button>
+            <button type="button" class="tab-btn" data-trend-mode="monthly">Bulanan</button>
+          </div>
+        </div>
+        <div id="analytics-line-chart"></div>
+      </div>
+      <div class="analytics-panel">
+        <div class="analytics-panel-head"><h3>Produk Terlaris (Bar Chart)</h3></div>
+        <div id="analytics-bar-chart"></div>
+      </div>
+    </div>
+    <div class="analytics-grid-2">
+      <div class="analytics-panel"><h3>Penjualan per Hari</h3><div id="analytics-daily-table"></div></div>
+      <div class="analytics-panel"><h3>Pelanggan Paling Sering Belanja</h3><div id="analytics-top-customers"></div></div>
+    </div>
+    <h3>Insight Otomatis &amp; Keputusan (Promo, Checkout, Stok)</h3>
+    <div id="analytics-insights" class="insights-grid"></div>
+    <h3>Visualisasi Matplotlib (Python / Pandas)</h3>
+    <div id="analytics-python-charts"></div>
+    <h3>Riwayat ETL Pipeline (Extract · Transform · Load)</h3>
+    <div id="analytics-etl-runs"></div>
+    <h3>Pengaturan Google Analytics 4 (GA4)</h3>
+    <form class="admin-form" id="analytics-settings-form">
+      <div class="form-grid">
+        <label>GA4 Measurement ID (opsional)<input class="input" name="ga4MeasurementId" placeholder="G-XXXXXXXXXX" maxlength="32"></label>
+        <div style="display:flex;flex-direction:column;justify-content:center;gap:6px">
+          <label style="margin:0"><input type="checkbox" name="ga4Enabled">Aktifkan script GA4 (<code>gtag.js</code>) di semua halaman</label>
+          <label style="margin:0"><input type="checkbox" name="trackFirstParty">Aktifkan pelacakan event &amp; funnel internal database</label>
+        </div>
+      </div>
+      <div class="admin-actions"><button class="primary-btn" type="submit">Simpan Pengaturan GA4</button></div>
+    </form>
+  </section>
   <section class="admin-card" id="product-section"><h2>Tambah / Edit Produk</h2>
     <form class="admin-form" id="product-form"><input type="hidden" name="id"><div class="form-grid">
       <label>Nama produk<input class="input" name="name" required maxlength="200"></label><label>Slug (opsional)<input class="input" name="slug"></label>
@@ -35,8 +106,19 @@
       <label>Jenis diskon<select class="input" name="discountType"><option value="percent">Persen (%)</option><option value="fixed">Nominal (Rp)</option></select></label><label>Nilai diskon<input class="input" type="number" name="discountValue" min="0.01" max="99.99" step="0.01" required></label>
     </div><input type="hidden" name="image"><img class="image-preview" alt="Banner saat ini" hidden><label><input type="checkbox" name="enabled" checked>Aktifkan promo sesuai jadwal</label><div class="admin-actions"><button class="primary-btn" type="submit">Simpan Promo</button><button class="primary-btn" type="reset">Bersihkan</button></div></form><div id="promotions" aria-live="polite"></div>
   </section>
-  <section class="admin-card" id="orders-section"><h2>Pesanan & Pembayaran QRIS</h2><p>Status lunas hanya berasal dari verifikasi pembayaran. Pengiriman mengikuti urutan proses.</p><form id="order-filter" class="filters"><label>Cari pesanan / pelanggan<input class="input" type="search" name="search"></label><label>Status<select class="input" name="status"><option value="">Semua status</option><option value="pending">Menunggu</option><option value="paid">Lunas</option><option value="processing">Diproses</option><option value="shipped">Dikirim</option><option value="completed">Selesai</option><option value="expired">Kedaluwarsa</option><option value="cancelled">Dibatalkan</option></select></label><button class="primary-btn" type="submit">Perbarui pesanan</button></form><div id="admin-orders" aria-live="polite"></div><div id="orders-pager" class="pager"></div></section>
+  <section class="admin-card" id="orders-section"><h2>Pesanan &amp; Pembayaran</h2><p>Verifikasi pembayaran QRIS / Transfer Bank secara manual dengan mencocokkan bukti dan mutasi rekening/e-wallet Anda. Pesanan COD dikonfirmasi lalu dikirim; status lunas otomatis saat ditandai selesai.</p><form id="order-filter" class="filters"><label>Cari pesanan / pelanggan<input class="input" type="search" name="search"></label><label>Status pesanan<select class="input" name="status"><option value="">Semua status</option><option value="pending">Menunggu</option><option value="paid">Lunas</option><option value="processing">Diproses</option><option value="shipped">Dikirim</option><option value="completed">Selesai</option><option value="cancelled">Dibatalkan</option></select></label><label>Pembayaran<select class="input" name="paymentStatus"><option value="">Semua</option><option value="review">Perlu verifikasi</option><option value="pending">Belum dibayar</option><option value="cod">COD</option><option value="paid">Lunas</option><option value="expired">Kedaluwarsa</option></select></label><label>Metode<select class="input" name="paymentMethod"><option value="">Semua metode</option><option value="qris">QRIS</option><option value="bank">Transfer Bank</option><option value="cod">COD</option></select></label><button class="primary-btn" type="submit">Cari</button></form><div id="admin-orders" aria-live="polite"></div><div id="orders-pager" class="pager"></div></section>
   <section class="admin-card" id="customers-section"><h2>Pelanggan</h2><form id="customer-filter" class="filters"><label>Cari nama / email<input class="input" name="search" type="search"></label><button class="primary-btn" type="submit">Cari</button></form><div id="customers" aria-live="polite"></div><div id="customers-pager" class="pager"></div><div id="customer-history" aria-live="polite"></div><div id="history-pager" class="pager"></div></section>
-</div></main><script src="js/admin.js" defer></script>
+  <section class="admin-card" id="payment-settings-section"><h2>Pengaturan Pembayaran</h2><p class="muted">Atur metode yang tampil di halaman checkout. Gambar QRIS default: <code>/img/qris.png</code>.</p>
+    <form class="admin-form" id="payment-settings-form">
+      <div class="pay-set-grid">
+        <fieldset class="pay-set"><legend><i class="fa fa-qrcode"></i> QRIS</legend><label><input type="checkbox" name="qrisEnabled">Aktifkan QRIS</label><label>Nama merchant<input class="input" name="merchantName" maxlength="80"></label><label>Gambar QRIS (path / URL)<input class="input" name="qrisImage" maxlength="500"></label><label>Ganti gambar QRIS (maks. 4 MB, perlu ImageKit)<input type="file" name="imageFile" accept="image/jpeg,image/png,image/webp"></label><input type="hidden" name="image"><img class="qris-admin-preview" alt="QRIS saat ini"></fieldset>
+        <fieldset class="pay-set"><legend><i class="fa fa-university"></i> Transfer Bank</legend><label><input type="checkbox" name="bankEnabled">Aktifkan Transfer Bank</label><div id="bank-accounts"></div><button class="primary-btn" type="button" id="add-bank">+ Tambah rekening</button></fieldset>
+        <fieldset class="pay-set"><legend><i class="fa fa-money"></i> COD</legend><label><input type="checkbox" name="codEnabled">Aktifkan COD</label><label>Maksimum total COD (Rp, 0 = tanpa batas)<input class="input" type="number" min="0" step="1" name="codMax"></label><label>Catatan untuk pembeli<textarea name="codNote" maxlength="300"></textarea></label></fieldset>
+        <fieldset class="pay-set"><legend><i class="fa fa-clock-o"></i> Umum</legend><label>Batas waktu pembayaran QRIS/Bank (jam)<input class="input" type="number" min="1" max="168" step="1" name="windowHours"></label><label>Nomor WhatsApp toko (opsional)<input class="input" name="whatsapp" placeholder="6281234567890" maxlength="20"></label><p class="muted">Pesanan QRIS/Bank tanpa bukti bayar dibatalkan otomatis setelah batas waktu dan stok dikembalikan.</p></fieldset>
+      </div>
+      <div class="admin-actions"><button class="primary-btn" type="submit">Simpan Pengaturan</button></div>
+    </form>
+  </section>
+</div></main><script src="js/admin.js" defer></script><script src="js/admin-analytics.js" defer></script>
 </body>
 </html>

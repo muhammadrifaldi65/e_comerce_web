@@ -33,3 +33,7 @@ desktop.ini
 # Konfigurasi editor lokal
 .vscode/
 .idea/
+
+# Snapshot dan output sementara analitik Python
+analytics/data/
+analytics/output/

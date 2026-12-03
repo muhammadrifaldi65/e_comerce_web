@@ -151,7 +151,10 @@
     const category = params.get("kategori") || params.get("category");
     if (category) query.set("category", category);
     ['categoryId','brandId'].forEach(key => {if(params.has(key)) query.set(key,params.get(key));});
-    if (params.get("q")) query.set("search", params.get("q"));
+    if (params.get("q")) {
+      query.set("search", params.get("q"));
+      window.FalstoreAnalytics?.trackSearch(params.get("q"));
+    }
     if (params.has("minPrice")) query.set("minPrice", params.get("minPrice"));
     if (params.has("maxPrice")) query.set("maxPrice", params.get("maxPrice"));
     query.set("sort", params.get("sort") || "popular");

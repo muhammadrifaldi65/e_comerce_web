@@ -10,6 +10,7 @@
       const response=await fetch('/api/products/'+encodeURIComponent(id));if(!response.ok)throw Error('Produk tidak ditemukan');
       const {product:p}=await response.json();
       document.title=p.name+' | Falstore';
+      window.FalstoreAnalytics?.trackViewItem(p);
       document.querySelectorAll('#product-main-img img, #product-imgs img').forEach(image=>{image.src=p.image;image.alt=p.name;});
       details.querySelector('.product-name').textContent=p.name;
       details.querySelector('.product-price').textContent=money(p.price);

@@ -7,7 +7,10 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "smoke": "node scripts/smoke-test.js"
+    "smoke": "node scripts/smoke-test.js",
+    "benchmark:products": "node scripts/benchmark-product-cache.js",
+    "analytics:etl": "node scripts/run-analytics-pipeline.js",
+    "analytics:python": "node scripts/run-analytics-pipeline.js --with-python"
   },
   "engines": {
     "node": "24.x"
@@ -18,6 +21,7 @@
     "express": "^5.1.0",
     "jsonwebtoken": "^9.0.2",
     "multer": "^2.0.2",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "redis": "^5.12.4"
   }
 }

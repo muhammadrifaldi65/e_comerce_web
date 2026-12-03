@@ -49,7 +49,7 @@ Proyek ini dirancang untuk menunjukkan penerapan:
 - Melihat informasi akun.
 - Menggunakan antarmuka berbahasa Indonesia.
 - Gambar katalog tetap di dalam kartu, termasuk gambar yang dibungkus tautan produk; desain asli dipertahankan.
-- Sesudah checkout atau membuka kembali pesanan, halaman langsung memfokuskan panel pembayaran QRIS; tombol pembuatan pesanan disembunyikan.
+- Pembayaran dengan **QRIS** (gambar QRIS toko `public/img/qris.png`), **Transfer Bank**, atau **COD**. Setelah pesanan dibuat, pelanggan melihat halaman pembayaran berisi QRIS/rekening, nominal yang bisa disalin, hitung mundur batas waktu, unggah bukti bayar, dan status pesanan.
 - Kurir dan nomor resi tampil di riwayat pesanan akun serta detail pembayaran ketika tersedia; pesanan yang belum memiliki data pengiriman tidak menampilkan bagian tersebut.
 
 ### Fitur admin
@@ -80,10 +80,11 @@ Produk lama dengan harga Rp0 dinormalisasi menjadi Rp1 saat migrasi agar memenuh
 | --------------- | ----------------------------------------------------------- |
 | Runtime         | Node.js 20 atau lebih baru                                  |
 | Backend         | Express 5                                                   |
-| Database        | Neon PostgreSQL melalui `pg`                       |
+| Database        | Neon PostgreSQL melalui `pg`                                |
 | Autentikasi     | JSON Web Token (`jsonwebtoken`)                             |
 | Hash kata sandi | `bcryptjs`                                                  |
-| Upload file     | `multer` dan ImageKit REST API                           |
+| Cache katalog   | Redis (`REDIS_URL`, opsional)                               |
+| Upload file     | `multer` dan ImageKit REST API                              |
 | Frontend        | HTML5, CSS3, JavaScript browser                             |
 | UI pendukung    | Bootstrap, Font Awesome, jQuery, Slick Carousel, noUiSlider |
 
@@ -169,8 +170,6 @@ Konfigurasi aplikasi disimpan di file `.env` dan tidak boleh di-upload ke reposi
    | `ADMIN_PASSWORD`       | `password-admin-yang-kuat`                              | Kata sandi akun admin awal                  |
    | `IMAGEKIT_PRIVATE_KEY` | `private-key-imagekit`                                  | Private key ImageKit untuk upload dan hapus |
    | `IMAGEKIT_FOLDER`      | `/falstore/products`                                    | Folder penyimpanan di ImageKit              |
-   | `AXIOM_API_KEY` | Secret API key pelanggan Axiom | Hanya di server; wajib untuk membuat QRIS |
-   | `CRON_SECRET` | Secret acak khusus scheduler | Otorisasi rekonsiliasi pembayaran terjadwal |
 
 `DATABASE_URL` wajib menggunakan connection string Neon. `IMAGEKIT_PRIVATE_KEY` hanya boleh disimpan sebagai environment variable rahasia. Server tidak lagi membaca `data/falstore.sqlite`. Jangan commit connection string atau secret.
 
@@ -205,8 +204,6 @@ ADMIN_EMAIL
 ADMIN_PASSWORD
 IMAGEKIT_PRIVATE_KEY
 IMAGEKIT_FOLDER
-AXIOM_API_KEY
-CRON_SECRET
 ```
 
 `PORT` tidak wajib di Vercel karena server menggunakan port default saat dijalankan sebagai Function. Jangan upload `.env` ke Vercel atau repository. Neon menyimpan data secara persisten, sedangkan upload gambar menggunakan ImageKit sehingga tidak bergantung pada filesystem Vercel. Ukuran file upload dibatasi 4 MB karena Vercel memiliki batas payload request Function.
@@ -225,7 +222,6 @@ Tanpa argumen URL, perintah menjalankan Express lokal menggunakan `.env`. Pemeri
 
 Header pada layar hingga 991px menempatkan logo, baris aksi, dan pencarian secara terpisah agar wishlist/keranjang/menu tidak menumpuk. Pemeriksaan responsif: buka beranda, toko, keranjang, dan checkout pada lebar 320, 375, 768, dan 1440px; pastikan tidak ada scroll horizontal. Pada ponsel, dropdown keranjang dibatasi lebar viewport.
 
-Atur scheduler hosting setiap menit untuk `GET /api/payments/reconcile` dengan header `Authorization: Bearer <CRON_SECRET>`. Endpoint memeriksa maksimal 10 invoice yang paling lama belum diperiksa per panggilan. Tanpa scheduler, pembayaran diperiksa ketika halaman pembayaran atau admin dibuka. Origin Axiom ditetapkan ke `https://portal.axiomcreative.xyz`; tidak ada opsi base URL alternatif.
 
 
 ## Akun Demo
@@ -294,7 +290,11 @@ Base URL API: `http://localhost:3000/api`
 | `GET`  | `/products/:idOrSlug` | Tidak        | Mengambil detail produk       |
 | `POST` | `/orders`             | Bearer token | Membuat pesanan pelanggan     |
 | `GET` | `/orders` | Bearer token | Riwayat pesanan milik akun |
-| `GET` | `/orders/:id/payment` | Bearer token | Detail dan pemeriksaan pembayaran milik akun |
+| `GET` | `/orders/:id` | Detail pesanan milik akun (alias `/orders/:id/payment`) |
+| `POST` | `/orders/:id/proof` | Unggah bukti bayar (multipart field `proof`, JPG/PNG/WEBP, maks 4 MB) |
+| `GET` | `/orders/:id/proof` | Melihat bukti bayar milik akun |
+| `POST` | `/orders/:id/cancel` | Pelanggan membatalkan pesanan yang belum dibayar / COD belum dikonfirmasi |
+| `GET` | `/payment-methods` | Metode pembayaran aktif, gambar QRIS, rekening bank, info COD |
 | `GET` | `/catalog/meta` | Tidak | Kategori/merek dan jumlah produk aktual |
 | `GET` | `/promotions` | Tidak | Banner dan promo aktif |
 | `POST` | `/cart/quote` | Tidak | Harga dan stok terbaru untuk `{items:[{id,quantity}]}` |
@@ -308,6 +308,18 @@ Parameter yang tersedia pada `GET /products`:
 - `minPrice` dan `maxPrice`: membatasi harga minimum dan maksimum dalam rupiah.
 - `sort`: `popular`, `latest`, `price_asc`, atau `price_desc`.
 - `limit`: membatasi jumlah hasil, maksimal 50.
+
+### Cache Redis katalog
+
+Atur `REDIS_URL` untuk menyimpan respons `GET /api/products` selama 60 detik. Cache hanya untuk katalog publik; setiap pembuatan, perubahan, penghapusan produk, serta perubahan stok oleh checkout atau pembatalan pesanan menginvalidasi seluruh variasi cache katalog. Saat `REDIS_URL` kosong, API mempertahankan perilaku database-only. Saat diisi namun Redis tidak dapat dihubungi, aplikasi gagal mulai agar cache tidak diam-diam nonaktif.
+
+Bandingkan latensi cold cache dan warm cache pada API yang sedang berjalan dengan Redis terhubung:
+
+```bash
+npm run benchmark:products
+```
+
+Script menjalankan 20 sampel untuk masing-masing kondisi dan mencetak jumlah sampel, rata-rata, p50, dan p95 dalam milidetik. Gunakan `BENCHMARK_BASE_URL` untuk alamat API selain `http://127.0.0.1:3000`.
 
 ### Endpoint admin
 
@@ -327,8 +339,11 @@ Authorization: Bearer <token>
 | `POST`   | `/admin/uploads/image` | Mengunggah gambar produk      |
 | `GET`    | `/admin/orders`        | Mengambil daftar pesanan      |
 | `GET` | `/admin/orders/:id/payment` | Memeriksa pembayaran pesanan |
-| `PATCH` | `/admin/orders/:id` | Pemenuhan berurutan: `processing`, `shipped`, `completed`; hanya pesanan lunas |
-| `POST` | `/admin/orders/:id/payment/reconcile` | Hubungkan invoice asli dengan `qrisId` dan `confirmOriginalInvoice: true` setelah pemeriksaan operator |
+| `PATCH` | `/admin/orders/:id` | Pemenuhan berurutan: `processing`, `shipped`, `completed`; QRIS/Bank harus lunas, COD menjadi lunas saat `completed` |
+| `POST` | `/admin/orders/:id/payment` | Verifikasi manual: `{action:"confirm"}` atau `{action:"reject", note}` |
+| `GET` | `/admin/orders/:id/proof` | Melihat bukti pembayaran pelanggan |
+| `POST` | `/admin/orders/:id/cancel` | Membatalkan pesanan `{reason}` dan mengembalikan stok |
+| `GET/PUT` | `/admin/payment-settings` | QRIS, rekening bank, COD, batas waktu, WhatsApp |
 | `GET/POST` | `/admin/categories`, `/admin/brands`, `/admin/promotions` | Daftar/tambah metadata dan promo |
 | `PUT/DELETE` | `/admin/categories/:id`, `/admin/brands/:id`, `/admin/promotions/:id` | Ubah/hapus dengan validasi relasi |
 | `GET` | `/admin/customers`, `/admin/customers/:id/orders` | Pelanggan dan riwayat tanpa kredensial |
@@ -385,25 +400,37 @@ Proyek ini dibuat untuk pembelajaran dan demonstrasi lokal. Beberapa hal yang pe
 
 - Kredensial admin bawaan harus diganti pada penggunaan nyata.
 - `JWT_SECRET` bawaan tidak boleh digunakan di production.
-- Pembayaran menggunakan QRIS dinamis Axiom. Nominal berasal dari harga database saat checkout; secret tidak dikirim ke browser. Aktivasi memerlukan `AXIOM_API_KEY` milik merchant.
 - Keranjang dan wishlist setiap akun dipisahkan berdasarkan ID pengguna di `localStorage` browser; data tamu memakai namespace terpisah.
 - Reset kata sandi dan verifikasi email belum tersedia; jangan menganggap akun telah memverifikasi kepemilikan email.
 - Neon PostgreSQL digunakan sebagai database terpusat; SQLite lokal tidak digunakan saat login maupun operasi API.
 - URL delivery ImageKit digunakan langsung oleh frontend untuk sementara; endpoint proxy internal tetap tersedia untuk kompatibilitas data lama.
 
-### Pembayaran QRIS Axiom
+### Pembayaran: QRIS, Transfer Bank, dan COD
 
-Dokumentasi provider: https://portal.axiomcreative.xyz/docs.
+- **QRIS** memakai gambar QRIS statis toko (`public/img/qris.png`, merchant *Zeen DIGITAL*). Setiap pesanan menampilkan QRIS yang sama beserta total yang harus diketik pembeli. Gambar dapat diganti dari Dashboard Admin → Pengaturan Pembayaran (path `/img/...` atau URL https, atau unggah lewat ImageKit) — atau cukup timpa file `public/img/qris.png`.
+- **Transfer Bank** hanya tampil setelah admin menambahkan minimal satu rekening di Pengaturan Pembayaran. Pembeli diminta menulis `FALSTORE <nomor pesanan>` di berita transfer.
+- **COD** dapat diberi batas maksimum total. Pesanan COD dikonfirmasi admin → dikirim (wajib kurir & resi) → selesai; saat selesai status pembayaran otomatis lunas.
+- Alur QRIS/Bank: `pending` → pembeli unggah bukti → `review` → admin konfirmasi (`paid`) atau tolak dengan alasan (kembali `pending`, batas waktu diperpanjang).
+- Stok dicadangkan saat pesanan dibuat. Pesanan QRIS/Bank tanpa bukti bayar dibatalkan otomatis setelah batas waktu (default 24 jam) dan stoknya dikembalikan. Pembatalan oleh pelanggan atau admin juga mengembalikan stok.
+- Pesanan lama dari gateway Axiom tetap dapat dibaca, tetapi tidak dibatalkan otomatis.
+- Pengujian: `node scripts/payment-regression.js` (offline).
 
-- Server membuat invoice melalui `POST /create-qris` dengan header `x-api-key`. Batas nominal Rp1–Rp10.000.000 per invoice.
-- Harga pesanan dibekukan saat checkout; perubahan harga produk tidak mengubah tagihan yang sudah dibuat.
-- Komisi provider 2% dipotong dari penerimaan merchant, bukan ditambahkan kepada pembeli. Simpan snapshot biaya dari respons provider.
-- Axiom belum menyediakan webhook pembayaran pelanggan. Status diperiksa melalui `/check-payment` menggunakan identitas invoice; pencocokan nominal saja tidak cukup.
-- Invoice hanya dianggap lunas setelah identitas dan nominal cocok dengan konfirmasi pembayaran dari provider. Gangguan jaringan bukan bukti pembayaran gagal.
-- Axiom tidak mendukung idempotency key untuk pembuatan invoice. Jangan mengulang pembuatan invoice saat hasil permintaan ambigu; rekonsiliasi referensi yang sama.
-- Reservasi stok untuk invoice kedaluwarsa atau hasil ambigu tetap ditahan: Axiom masih dapat mengonfirmasi pembayaran terlambat. Jangan mengembalikan stok otomatis tanpa penyelesaian dengan provider. Admin perlu merekonsiliasi invoice asli, bukan membuat tagihan pengganti berdasarkan nominal saja.
-- API key disimpan di `.env` lokal atau environment hosting. Jangan menaruh secret dalam HTML, JavaScript browser, URL, log, atau repository.
-- Verifikasi pembayaran nyata memerlukan akun merchant aktif dan API key. Tanpa kredensial, pengujian lokal tidak membuktikan settlement produksi.
+### Lupa kata sandi (OTP email)
+
+- Di halaman Akun → **Lupa kata sandi?** pengguna memasukkan email, menerima **kode OTP 6 angka** (berlaku 10 menit), lalu membuat kata sandi baru dan langsung masuk.
+- Keamanan: jawaban sama untuk email terdaftar/tidak (email tidak bisa ditebak), kirim ulang dibatasi 1×/60 detik dan 5×/jam, maksimal 5 kali salah per kode, kode hanya dipakai sekali dan disimpan sebagai hash. Setelah kata sandi diganti, semua sesi login lama otomatis keluar.
+- Email dikirim lewat SMTP tanpa library tambahan (`api/mailer.js`). Untuk Gmail:
+  1. Aktifkan **Verifikasi 2 Langkah** di akun Google.
+  2. Buat **App Password** di https://myaccount.google.com/apppasswords.
+  3. Isi environment (lokal `.env` dan Vercel): `SMTP_USER=emailanda@gmail.com`, `SMTP_PASS=<app password 16 huruf>`, opsional `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`, `MAIL_FROM_NAME=Falstore`.
+- Tanpa `SMTP_USER`/`SMTP_PASS`, fitur menampilkan pesan "belum aktif".
+- Catatan: kata sandi akun admin selalu disinkronkan dari `ADMIN_PASSWORD` saat server dijalankan ulang, jadi reset kata sandi admin lewat OTP tidak bertahan setelah restart — ubah `ADMIN_PASSWORD` untuk admin.
+
+| Method | Endpoint | Keterangan |
+| ------ | -------- | ---------- |
+| `POST` | `/auth/forgot` | `{email}` → kirim OTP |
+| `POST` | `/auth/forgot/verify` | `{email, code}` → cek OTP |
+| `POST` | `/auth/reset` | `{email, code, password}` → ganti kata sandi & kembalikan token |
 
 ## Lisensi
 

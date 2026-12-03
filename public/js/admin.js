@@ -63,7 +63,7 @@
       $('#stats').textContent = 'Memuat…';
       try {
         const {stats} = await api('/api/admin/stats');
-        $('#stats').innerHTML = [['Produk',stats.products],['Pelanggan',stats.customers],['Pesanan',stats.orders],['Pendapatan terverifikasi',money(stats.revenue)]].map(([label,value]) => '<div class="stat"><span>'+esc(label)+'</span><strong>'+esc(value)+'</strong></div>').join('');
+        $('#stats').innerHTML = [['Produk',stats.products],['Pelanggan',stats.customers],['Pesanan',stats.orders],['Pendapatan terverifikasi',money(stats.revenue)],['Perlu verifikasi bayar',stats.needsReview,stats.needsReview>0,'review'],['COD perlu konfirmasi',stats.codToConfirm,stats.codToConfirm>0,'cod'],['Menunggu pembayaran',stats.awaitingPayment,false,'pending']].map(([label,value,alert,filter]) => '<div class="stat'+(alert?' alert':'')+'"'+(filter?' role="button" tabindex="0" data-filter-payment="'+filter+'" style="cursor:pointer"':'')+'><span>'+esc(label)+'</span><strong>'+esc(value ?? 0)+'</strong></div>').join('');
         $('#order-counts').innerHTML = Object.entries(stats.orderCounts).map(([status,count]) => '<p>'+esc(status)+': <strong>'+esc(count)+'</strong></p>').join('') || '<p>Belum ada pesanan.</p>';
         $('#low-stock').innerHTML = stats.lowStock.length ? table(['Produk','Stok'],stats.lowStock.map(p => '<tr><td>'+esc(p.name)+'</td><td>'+esc(p.stock)+'</td></tr>')) : '<p>Tidak ada stok menipis.</p>';
       } catch(error) { $('#stats').textContent = 'Ringkasan gagal dimuat. Gunakan Perbarui untuk mencoba lagi.'; throw error; }
@@ -169,9 +169,31 @@
     if(preview) {preview.hidden=true;preview.removeAttribute('src');}
     if(form.id==='promotion-form') queueMicrotask(()=> {if(!form.elements.id.value) {targetOptions();discountConstraint();}});
   }));
+  const ORDER_LABEL={pending:'Menunggu',paid:'Lunas',processing:'Diproses',shipped:'Dikirim',completed:'Selesai',cancelled:'Dibatalkan',expired:'Kedaluwarsa'};
+  const PAY_LABEL={pending:['warning','Belum dibayar'],review:['info','Perlu verifikasi'],paid:['success','Lunas'],cod:['dark','COD'],expired:['danger','Kedaluwarsa'],cancelled:['danger','Dibatalkan'],unknown:['warning','Perlu diperiksa']};
+  const METHOD_LABEL={qris:'QRIS',bank:'Transfer Bank',cod:'COD'};
   function orderDetails(o, operational) {
-    const next={paid:'processing',processing:'shipped',shipped:'completed'}[o.status];
-    return '<details class="order-detail"><summary>Pesanan #'+esc(o.orderId)+' · '+esc(o.status)+' · '+money(o.total)+'</summary><p>'+esc(date(o.createdAt))+' · '+esc(o.customerName)+' · '+esc(o.email)+'</p><p>'+esc(o.address)+', '+esc(o.city)+', '+esc(o.zipCode)+' · '+esc(o.telephone)+'</p><p>Catatan: '+esc(o.notes || '—')+'</p>'+table(['Barang','Jumlah','Harga snapshot'],o.items.map(item=>'<tr><td>'+esc(item.name)+'</td><td>'+esc(item.quantity)+'</td><td>'+money(item.price)+'</td></tr>'))+'<p>QRIS: '+esc(o.payment?.qrisId || 'Belum diketahui')+' · Status pembayaran: '+esc(o.payment?.status || 'unknown')+'</p><p>Kurir: '+esc(o.carrier || '—')+' · Resi: '+esc(o.trackingNumber || '—')+'</p>'+(o.stockReserved && ['expired','unknown'].includes(o.payment?.status)?'<p>Stok tetap dicadangkan sampai pembayaran terlambat dipastikan. Tidak dilepas otomatis.</p>':'')+(operational?'<button type="button" class="primary-btn" data-payment="'+esc(o.orderId)+'">Periksa pembayaran QRIS</button>'+(next && o.payment?.status==='paid'?'<form class="admin-form fulfillment" data-id="'+esc(o.orderId)+'" data-next="'+next+'"><h4>Pemenuhan pesanan</h4>'+(next==='shipped'?'<div class="form-grid"><label>Kurir<input class="input" name="carrier" required maxlength="100" value="'+esc(o.carrier || '')+'"></label><label>Nomor resi<input class="input" name="trackingNumber" required maxlength="200" value="'+esc(o.trackingNumber || '')+'"></label></div>':'')+'<button class="primary-btn" type="submit">'+({processing:'Proses pesanan',shipped:'Tandai dikirim',completed:'Tandai selesai'}[next])+'</button></form>':'')+(!o.payment?.qrisId?'<form class="admin-form reconcile" data-id="'+esc(o.orderId)+'"><h4>Rekonsiliasi invoice asli</h4><p>Gunakan hanya ID invoice asli pesanan dari Axiom. Jangan cocokkan berdasarkan nominal saja.</p><label>ID invoice QRIS<input class="input" name="qrisId" pattern="[A-Za-z0-9_-]{1,200}" required maxlength="200"></label><label><input type="checkbox" name="confirmed" required>Saya telah memeriksa bahwa invoice ini benar-benar invoice asli pesanan ini.</label><button class="primary-btn" type="submit">Verifikasi invoice asli</button></form>':''):'')+'</details>';
+    const p=o.payment||{}, cod=o.paymentMethod==='cod';
+    const next=(cod?{pending:'processing',processing:'shipped',shipped:'completed'}:{paid:'processing',processing:'shipped',shipped:'completed'})[o.status];
+    const canFulfil=next && (cod ? p.status==='cod' : p.status==='paid');
+    const verifying=!cod && o.status==='pending' && ['pending','review'].includes(p.status) && !p.qrisId;
+    const [tone,payLabel]=PAY_LABEL[p.status]||['warning',p.status];
+    const nextLabel={processing:cod?'Konfirmasi & proses pesanan COD':'Proses pesanan',shipped:'Tandai dikirim',completed:cod?'Tandai selesai (uang COD diterima)':'Tandai selesai'}[next];
+    let html='<details class="order-detail"'+(p.status==='review'?' open':'')+'><summary>Pesanan #'+esc(o.orderId)+' · '+esc(METHOD_LABEL[o.paymentMethod]||o.paymentMethod)+' · '+money(o.total)+' <span class="badge-status is-'+tone+'">'+esc(payLabel)+'</span><span class="badge-status is-dark">'+esc(ORDER_LABEL[o.status]||o.status)+'</span></summary>';
+    html+='<p>'+esc(date(o.createdAt))+' · '+esc(o.customerName)+' · '+esc(o.email)+' · '+esc(o.telephone)+'</p><p>'+esc(o.address)+', '+esc(o.city)+', '+esc(o.zipCode)+'</p><p>Catatan: '+esc(o.notes || '—')+'</p>';
+    html+=table(['Barang','Jumlah','Harga snapshot'],o.items.map(item=>'<tr><td>'+esc(item.name)+'</td><td>'+esc(item.quantity)+'</td><td>'+money(item.price)+'</td></tr>'));
+    html+='<div class="pay-admin"><p><strong>Pembayaran:</strong> '+esc(METHOD_LABEL[o.paymentMethod]||o.paymentMethod)+' · '+esc(payLabel)+(p.expiresAt && p.status==='pending'?' · batas '+esc(date(p.expiresAt)):'')+(p.paidAt?' · lunas '+esc(date(p.paidAt)):'')+(p.qrisId?' · invoice lama '+esc(p.qrisId):'')+'</p>';
+    if(p.note) html+='<p>Catatan pembayaran: '+esc(p.note)+'</p>';
+    if(o.status==='cancelled') html+='<p>Dibatalkan '+esc(date(o.cancelledAt))+': '+esc(o.cancelReason||'—')+'</p>';
+    if(p.hasProof) html+='<div class="proof-box"><button type="button" class="primary-btn" data-proof="'+esc(o.orderId)+'"><i class="fa fa-image"></i> Lihat bukti pembayaran</button><span class="muted"> Diunggah '+esc(date(p.proofUploadedAt))+'</span><div data-proof-slot="'+esc(o.orderId)+'"></div></div>';
+    if(operational && verifying) {
+      html+='<div class="admin-actions"><button type="button" class="primary-btn" data-confirm-payment="'+esc(o.orderId)+'"><i class="fa fa-check"></i> Konfirmasi pembayaran diterima ('+money(o.total)+')</button></div>';
+      if(p.status==='review') html+='<form class="admin-form reject-payment" data-id="'+esc(o.orderId)+'"><label>Tolak bukti — alasan untuk pelanggan<input class="input" name="note" required maxlength="300" placeholder="Contoh: nominal tidak sesuai / bukti tidak terbaca"></label><button class="primary-btn" type="submit">Tolak bukti</button></form>';
+    }
+    html+='</div><p>Kurir: '+esc(o.carrier || '—')+' · Resi: '+esc(o.trackingNumber || '—')+'</p>';
+    if(operational && canFulfil) html+='<form class="admin-form fulfillment" data-id="'+esc(o.orderId)+'" data-next="'+next+'"><h4>Pemenuhan pesanan</h4>'+(next==='shipped'?'<div class="form-grid"><label>Kurir<input class="input" name="carrier" required maxlength="100" value="'+esc(o.carrier || '')+'"></label><label>Nomor resi<input class="input" name="trackingNumber" required maxlength="120" value="'+esc(o.trackingNumber || '')+'"></label></div>':'')+'<button class="primary-btn" type="submit">'+esc(nextLabel)+'</button></form>';
+    if(operational && ['pending','paid','processing'].includes(o.status)) html+='<form class="admin-form cancel-order" data-id="'+esc(o.orderId)+'"><label>Batalkan pesanan — alasan'+(p.status==='paid'?' (pembayaran sudah lunas, lakukan refund manual)':'')+'<input class="input" name="reason" required maxlength="300"></label><button class="primary-btn" type="submit">Batalkan & kembalikan stok</button></form>';
+    return html+'</details>';
   }
   function orders() { return list('orders','#admin-orders','#order-filter',data=> {state.orders=data.orders;$('#admin-orders').innerHTML=data.orders.length?data.orders.map(o=>orderDetails(o,true)).join(''):'<p>Tidak ada pesanan sesuai pencarian.</p>';pager('orders',data.total,data.orders.length,orders);}); }
   function customers() { return list('customers','#customers','#customer-filter',data=> {state.customers=data.customers;$('#customers').innerHTML=data.customers.length?table(['Pelanggan','Email','Terdaftar','Pesanan'],data.customers.map(c=>'<tr><td>'+esc(c.name)+'</td><td>'+esc(c.email)+'</td><td>'+esc(date(c.createdAt))+'</td><td>'+esc(c.orderCount)+' <button class="primary-btn" type="button" data-customer="'+esc(c.id)+'">Riwayat</button></td></tr>')):'<p>Tidak ada pelanggan sesuai pencarian.</p>';pager('customers',data.total,data.customers.length,customers);}); }
@@ -184,13 +206,15 @@
       if(!confirm('Hapus data ini? Tindakan ini tidak dapat dibatalkan.')) return;
       busy(button,async()=> {await api('/api/admin/'+resource+'/'+encodeURIComponent(id),{method:'DELETE'});show('Data dihapus.');if(resource==='products') await Promise.all([products(),targets(),metadata(),dashboard()]);else if(resource==='promotions') await promotions();else await metadata();});
     }
-    if(button.dataset.payment) busy(button,async()=> {await api('/api/admin/orders/'+encodeURIComponent(button.dataset.payment)+'/payment');show('Status pembayaran diperbarui dari server.');await Promise.all([orders(),dashboard()]);});
+    if(button.dataset.confirmPayment) { if(!confirm('Pastikan dana '+'sudah masuk ke rekening/e-wallet toko. Konfirmasi pembayaran pesanan #'+button.dataset.confirmPayment+'?')) return; busy(button,async()=> {await api('/api/admin/orders/'+encodeURIComponent(button.dataset.confirmPayment)+'/payment',{method:'POST',body:JSON.stringify({action:'confirm'})});show('Pembayaran dikonfirmasi. Pesanan siap diproses.');await Promise.all([orders(),dashboard()]);}); }
+    if(button.dataset.proof) busy(button,async()=> {const slot=document.querySelector('[data-proof-slot="'+button.dataset.proof+'"]');const r=await fetch('/api/admin/orders/'+encodeURIComponent(button.dataset.proof)+'/proof',{headers:{Authorization:'Bearer '+token}});if(!r.ok) throw Error('Bukti gagal dimuat.');const url=URL.createObjectURL(await r.blob());slot.innerHTML='<a href="'+url+'" target="_blank" rel="noopener"><img src="'+url+'" alt="Bukti pembayaran"></a>';});
     if(button.dataset.customer) {state.customerId=button.dataset.customer;state.offsets.history=0;history();}
   });
   document.addEventListener('submit',event=> {
     const form=event.target;
     if(form.matches('.fulfillment')) {event.preventDefault();busy(form,async()=> {const body={status:form.dataset.next};if(form.elements.carrier) {body.carrier=form.elements.carrier.value.trim();body.trackingNumber=form.elements.trackingNumber.value.trim();}await api('/api/admin/orders/'+encodeURIComponent(form.dataset.id),{method:'PATCH',body:JSON.stringify(body)});show('Pemenuhan pesanan diperbarui.');await Promise.all([orders(),dashboard()]);});}
-    if(form.matches('.reconcile')) {event.preventDefault();busy(form,async()=> {await api('/api/admin/orders/'+encodeURIComponent(form.dataset.id)+'/payment/reconcile',{method:'POST',body:JSON.stringify({qrisId:form.elements.qrisId.value.trim(),confirmOriginalInvoice:form.elements.confirmed.checked})});show('Invoice asli telah diverifikasi.');await Promise.all([orders(),dashboard()]);});}
+    if(form.matches('.reject-payment')) {event.preventDefault();busy(form,async()=> {await api('/api/admin/orders/'+encodeURIComponent(form.dataset.id)+'/payment',{method:'POST',body:JSON.stringify({action:'reject',note:form.elements.note.value.trim()})});show('Bukti ditolak. Pelanggan dapat mengunggah ulang.');await Promise.all([orders(),dashboard()]);});}
+    if(form.matches('.cancel-order')) {event.preventDefault();if(!confirm('Batalkan pesanan #'+form.dataset.id+'? Stok akan dikembalikan.')) return;busy(form,async()=> {await api('/api/admin/orders/'+encodeURIComponent(form.dataset.id)+'/cancel',{method:'POST',body:JSON.stringify({reason:form.elements.reason.value.trim()})});show('Pesanan dibatalkan dan stok dikembalikan.');await Promise.all([orders(),dashboard(),products()]);});}
   });
   for(const [id,resource,load] of [['product-filter','products',products],['order-filter','orders',orders],['customer-filter','customers',customers]]) $('#'+id).onsubmit=event=> {event.preventDefault();state.offsets[resource]=0;load();};
   $('#refresh-dashboard').onclick=dashboard;
@@ -200,5 +224,23 @@
     try {await Promise.all([metadata(),targets()]);await promotions();forms.forEach(form=> {form.querySelector('[type=submit]').disabled=false;});}
     catch(error) {show(error.message,true);$('#promotions').innerHTML='<p class="error">Data kategori, merek, atau target gagal dimuat.</p><button type="button" class="primary-btn">Coba lagi</button>';$('#promotions button').onclick=initializeMetadata;}
   }
-  dashboard();products();orders();customers();initializeMetadata();
+  document.addEventListener('click',event=> {const tile=event.target.closest('[data-filter-payment]');if(!tile) return;const f=$('#order-filter');f.reset();f.elements.paymentStatus.value=tile.dataset.filterPayment;if(tile.dataset.filterPayment!=='expired') f.elements.status.value='pending';state.offsets.orders=0;orders();$('#orders-section').scrollIntoView({block:'start'});});
+  const settingsForm=$('#payment-settings-form');
+  function bankRow(a={}) { const row=document.createElement('div'); row.className='bank-row'; row.innerHTML='<label>Bank<input class="input" name="bank" maxlength="60" required placeholder="BCA" value="'+esc(a.bank||'')+'"></label><label>No. rekening<input class="input" name="number" maxlength="40" required inputmode="numeric" value="'+esc(a.number||'')+'"></label><label>Atas nama<input class="input" name="holder" maxlength="120" required value="'+esc(a.holder||'')+'"></label><button type="button" class="primary-btn" aria-label="Hapus rekening">Hapus</button>'; row.querySelector('button').onclick=()=>row.remove(); $('#bank-accounts').append(row); }
+  async function paymentSettings() {
+    const s=await api('/api/admin/payment-settings'), f=settingsForm.elements;
+    f.qrisEnabled.checked=s.qris.enabled; f.merchantName.value=s.qris.merchantName; f.qrisImage.value=s.qris.image; settingsForm.querySelector('.qris-admin-preview').src=s.qris.image;
+    f.bankEnabled.checked=s.bank.enabled; $('#bank-accounts').innerHTML=''; s.bank.accounts.forEach(bankRow); if(!s.bank.accounts.length) $('#bank-accounts').innerHTML='<p class="muted">Belum ada rekening. Metode Transfer Bank tidak tampil sampai rekening ditambahkan.</p>';
+    f.codEnabled.checked=s.cod.enabled; f.codMax.value=s.cod.maxTotal; f.codNote.value=s.cod.note; f.windowHours.value=s.windowHours; f.whatsapp.value=s.whatsapp;
+  }
+  $('#add-bank').onclick=()=>{ $('#bank-accounts').querySelector('p')?.remove(); bankRow(); };
+  settingsForm.elements.qrisImage.addEventListener('input',e=>{settingsForm.querySelector('.qris-admin-preview').src=e.target.value;});
+  settingsForm.onsubmit=event=>{ event.preventDefault(); busy(settingsForm,async()=>{
+    const f=settingsForm.elements;
+    if(f.imageFile.files[0]) { f.image.value=f.qrisImage.value; f.qrisImage.value=await upload(settingsForm); }
+    const accounts=[...$('#bank-accounts').querySelectorAll('.bank-row')].map(r=>({bank:r.querySelector('[name=bank]').value.trim(),number:r.querySelector('[name=number]').value.trim(),holder:r.querySelector('[name=holder]').value.trim()}));
+    await api('/api/admin/payment-settings',{method:'PUT',body:JSON.stringify({windowHours:Number(f.windowHours.value),whatsapp:f.whatsapp.value.trim(),qris:{enabled:f.qrisEnabled.checked,merchantName:f.merchantName.value.trim(),image:f.qrisImage.value.trim()},bank:{enabled:f.bankEnabled.checked,accounts},cod:{enabled:f.codEnabled.checked,maxTotal:Number(f.codMax.value||0),note:f.codNote.value.trim()}})});
+    show('Pengaturan pembayaran disimpan.'); await paymentSettings();
+  }); };
+  dashboard();products();orders();customers();initializeMetadata();paymentSettings().catch(error=>show(error.message,true));
 })();

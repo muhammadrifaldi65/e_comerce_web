@@ -1,17 +1,43 @@
+'use strict';
+/*
+ * Pembayaran manual Falstore: QRIS (gambar QRIS toko), Transfer Bank, dan COD.
+ *
+ * Alur status:
+ *  - QRIS / Bank : pending -> (pelanggan unggah bukti) review -> (admin konfirmasi) paid
+ *                  review -> (admin tolak) pending lagi; pending melewati batas waktu -> expired + stok dikembalikan
+ *  - COD         : payment_status "cod"; admin konfirmasi -> processing -> shipped -> completed (otomatis lunas)
+ *  - Pesanan yang belum dikirim dapat dibatalkan; stok yang dicadangkan dikembalikan.
+ */
 const crypto = require('node:crypto');
+const multer = require('multer');
 const commerce = require('./commerce');
-const BASE = 'https://portal.axiomcreative.xyz';
+
+const METHODS = ['qris', 'bank', 'cod'];
+const METHOD_LABELS = {qris: 'QRIS', bank: 'Transfer Bank', cod: 'Bayar di Tempat (COD)'};
+const PROOF_MAX_BYTES = 4 * 1024 * 1024;
+const MAX_TOTAL = 100000000;
+const DEFAULT_SETTINGS = Object.freeze({
+  windowHours: 24,
+  whatsapp: '',
+  qris: {enabled: true, image: '/img/qris.png', merchantName: 'Zeen DIGITAL'},
+  bank: {enabled: true, accounts: []},
+  cod: {enabled: true, maxTotal: 0, note: 'Siapkan uang pas saat kurir tiba. Pembayaran dilakukan langsung kepada kurir.'},
+});
+
 function fail(message, statusCode = 400) { return Object.assign(new Error(message), {statusCode, publicMessage: message}); }
+const clean = (value, max) => typeof value === 'string' && value.length <= max && !/[\x00-\x1f\x7f]/.test(value) ? value.trim() : null;
+
 function normalizeCheckout(body) {
   if (!body || typeof body !== 'object') throw fail('Data checkout tidak valid.');
   const value = {};
   for (const [key, max] of Object.entries({customerName:120,email:254,address:1000,city:120,country:120,zipCode:20,telephone:30,notes:1000})) {
     const input = body[key] ?? (key === 'notes' ? '' : null);
-    if (typeof input !== 'string' || input.length > max || /[\x00-\x1f\x7f]/.test(input) || (key !== 'notes' && !input.trim())) throw fail(`Field ${key} tidak valid.`);
+    if (typeof input !== 'string' || input.length > max || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(input) || (key !== 'notes' && /[\r\n]/.test(input)) || (key !== 'notes' && !input.trim())) throw fail(`Field ${key} tidak valid.`);
     value[key] = input.trim();
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.email)) throw fail('Email tidak valid.');
-  if (body.paymentMethod !== 'qris') throw fail('Pembayaran hanya melalui QRIS.');
+  if (!/^[0-9+()\-\s]{6,30}$/.test(value.telephone)) throw fail('Nomor telepon tidak valid.');
+  if (!METHODS.includes(body.paymentMethod)) throw fail('Pilih metode pembayaran: QRIS, Transfer Bank, atau COD.');
   if (typeof body.requestId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.requestId)) throw fail('requestId UUID wajib diisi.');
   if (!Array.isArray(body.items) || !body.items.length || body.items.length > 100) throw fail('Item pesanan tidak valid.');
   const quantities = new Map();
@@ -21,27 +47,108 @@ function normalizeCheckout(body) {
     if (quantity > 1000) throw fail('Jumlah produk maksimal 1000.');
     quantities.set(item.id, quantity);
   }
-  return {...value, paymentMethod:'qris', requestId:body.requestId.toLowerCase(), items:[...quantities].sort((a,b) => a[0]-b[0]).map(([id,quantity]) => ({id,quantity}))};
+  return {...value, paymentMethod: body.paymentMethod, requestId: body.requestId.toLowerCase(), items: [...quantities].sort((a,b) => a[0]-b[0]).map(([id,quantity]) => ({id,quantity}))};
 }
-function verifiedPayment(order, result) {
-  const data = result?.data;
-  if (result?.success !== true || !data || data.qris_id !== order.qris_id || !data.trx_id || (order.trx_id && data.trx_id !== order.trx_id) || data.amount !== order.total) throw fail('Identitas atau nominal pembayaran belum terverifikasi.', 502);
-  if (data.status === 'PAID' && result.status === 'PAID' && result.paid === true) {
-    if (!result.transaction || result.transaction.order_id !== data.trx_id || result.transaction.amount !== order.total) throw fail('Settlement pembayaran belum terverifikasi.', 502);
-    return 'paid';
+
+function normalizeSettings(input, base = DEFAULT_SETTINGS) {
+  const source = input && typeof input === 'object' ? input : {};
+  const out = JSON.parse(JSON.stringify(base));
+  if (source.windowHours != null) {
+    const hours = Number(source.windowHours);
+    if (!Number.isInteger(hours) || hours < 1 || hours > 168) throw fail('Batas waktu pembayaran harus 1–168 jam.');
+    out.windowHours = hours;
   }
-  if (result.paid !== false || result.status !== data.status || !['PENDING','EXPIRED'].includes(data.status)) throw fail('Status pembayaran belum terverifikasi.', 502);
-  return data.status.toLowerCase();
+  if (source.whatsapp != null) {
+    const wa = clean(String(source.whatsapp), 20);
+    if (wa == null || (wa && !/^\+?[0-9]{8,16}$/.test(wa.replace(/[\s-]/g, '')))) throw fail('Nomor WhatsApp tidak valid.');
+    out.whatsapp = wa.replace(/[\s-]/g, '');
+  }
+  if (source.qris && typeof source.qris === 'object') {
+    if (source.qris.enabled != null) out.qris.enabled = source.qris.enabled === true;
+    if (source.qris.image != null) {
+      const image = clean(String(source.qris.image), 500);
+      if (!image || !(/^\/(?!\/)[A-Za-z0-9._\-/]+$/.test(image) || /^https:\/\/[^\s"'<>]+$/.test(image))) throw fail('Gambar QRIS harus berupa path internal (/img/...) atau URL https.');
+      out.qris.image = image;
+    }
+    if (source.qris.merchantName != null) {
+      const name = clean(String(source.qris.merchantName), 80);
+      if (name == null) throw fail('Nama merchant QRIS tidak valid.');
+      out.qris.merchantName = name;
+    }
+  }
+  if (source.bank && typeof source.bank === 'object') {
+    if (source.bank.enabled != null) out.bank.enabled = source.bank.enabled === true;
+    if (source.bank.accounts != null) {
+      if (!Array.isArray(source.bank.accounts) || source.bank.accounts.length > 6) throw fail('Maksimal 6 rekening bank.');
+      out.bank.accounts = source.bank.accounts.map(account => {
+        const bank = clean(String(account?.bank ?? ''), 60), number = clean(String(account?.number ?? ''), 40), holder = clean(String(account?.holder ?? ''), 120);
+        if (!bank || !holder || !number || !/^[0-9][0-9 .-]{3,39}$/.test(number)) throw fail('Lengkapi nama bank, nomor rekening (angka), dan nama pemilik rekening.');
+        return {bank, number, holder};
+      });
+    }
+  }
+  if (source.cod && typeof source.cod === 'object') {
+    if (source.cod.enabled != null) out.cod.enabled = source.cod.enabled === true;
+    if (source.cod.maxTotal != null) {
+      const max = Number(source.cod.maxTotal);
+      if (!Number.isSafeInteger(max) || max < 0 || max > MAX_TOTAL) throw fail('Batas maksimum COD tidak valid.');
+      out.cod.maxTotal = max;
+    }
+    if (source.cod.note != null) {
+      const note = clean(String(source.cod.note), 300);
+      if (note == null) throw fail('Catatan COD tidak valid.');
+      out.cod.note = note;
+    }
+  }
+  return out;
 }
-function feeSnapshot(data) {
-  return Number.isSafeInteger(data.fee_amount) && data.fee_amount >= 0 && Number.isSafeInteger(data.net_amount) && data.net_amount >= 0 && data.fee_amount + data.net_amount === data.amount ? [data.fee_amount,data.net_amount] : [null,null];
+
+function methodAvailability(settings) {
+  return {
+    qris: settings.qris.enabled && Boolean(settings.qris.image),
+    bank: settings.bank.enabled && settings.bank.accounts.length > 0,
+    cod: settings.cod.enabled,
+  };
 }
+
+function publicSettings(settings) {
+  const available = methodAvailability(settings);
+  return {
+    windowHours: settings.windowHours,
+    whatsapp: settings.whatsapp,
+    methods: METHODS.map(id => ({id, label: METHOD_LABELS[id], enabled: settings[id].enabled, available: available[id]})),
+    qris: {image: settings.qris.image, merchantName: settings.qris.merchantName},
+    bank: {accounts: settings.bank.accounts},
+    cod: {maxTotal: settings.cod.maxTotal, note: settings.cod.note},
+  };
+}
+
 function publicOrder(order) {
-  const active = order.payment_status === 'pending' && order.qris_id && order.payment_expires_at && new Date(order.payment_expires_at).getTime() > Date.now();
-  return {orderId:order.id, id:order.id, requestId:order.request_id, total:order.total, status:order.status, customerName:order.customer_name, email:order.email, address:order.address, city:order.city, country:order.country, zipCode:order.zip_code, telephone:order.telephone, notes:order.notes, createdAt:order.created_at,
-    carrier:order.carrier || '',trackingNumber:order.tracking_number || '',
-    payment:{qrisId:order.qris_id || null, qrUrl:active ? `${BASE}/qr/${encodeURIComponent(order.qris_id)}` : null, qrImageUrl:active ? `${BASE}/api/qr-image/${encodeURIComponent(order.qris_id)}` : null, expiresAt:order.payment_expires_at || null, status:order.payment_status || 'unknown'}, stockReserved:order.stock_reserved === true};
+  const method = METHODS.includes(order.payment_method) ? order.payment_method : 'qris';
+  return {
+    orderId: order.id, id: order.id, requestId: order.request_id, total: order.total, status: order.status,
+    paymentMethod: method, paymentMethodLabel: METHOD_LABELS[method],
+    customerName: order.customer_name, email: order.email, address: order.address, city: order.city, country: order.country,
+    zipCode: order.zip_code, telephone: order.telephone, notes: order.notes, createdAt: order.created_at,
+    carrier: order.carrier || '', trackingNumber: order.tracking_number || '',
+    cancelledAt: order.cancelled_at || null, cancelReason: order.cancel_reason || '',
+    payment: {
+      method, status: order.payment_status || 'unknown', expiresAt: order.payment_expires_at || null, paidAt: order.paid_at || null,
+      hasProof: Boolean(order.payment_proof_at), proofUploadedAt: order.payment_proof_at || null, note: order.payment_note || '',
+      qrisId: order.qris_id || null,
+    },
+    stockReserved: order.stock_reserved === true,
+  };
 }
+
+function detectImage(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 12) return null;
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return 'image/jpeg';
+  if (buffer.subarray(0, 8).equals(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]))) return 'image/png';
+  if (buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
+  return null;
+}
+
 async function migrate(db) {
   await db.exec(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS request_id TEXT;
     ALTER TABLE orders ADD COLUMN IF NOT EXISTS request_hash TEXT;
@@ -55,23 +162,42 @@ async function migrate(db) {
     ALTER TABLE orders ADD COLUMN IF NOT EXISTS stock_reserved BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE orders ADD COLUMN IF NOT EXISTS carrier TEXT NOT NULL DEFAULT '';
     ALTER TABLE orders ADD COLUMN IF NOT EXISTS tracking_number TEXT NOT NULL DEFAULT '';
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_proof_at TIMESTAMPTZ;
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_note TEXT NOT NULL DEFAULT '';
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ;
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMPTZ;
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS cancel_reason TEXT NOT NULL DEFAULT '';
+    CREATE TABLE IF NOT EXISTS payment_proofs (
+      order_id INTEGER PRIMARY KEY REFERENCES orders(id) ON DELETE CASCADE,
+      mime TEXT NOT NULL,
+      size INTEGER NOT NULL,
+      data BYTEA NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS store_settings (
+      key TEXT PRIMARY KEY,
+      value JSONB NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
     CREATE UNIQUE INDEX IF NOT EXISTS orders_user_request_unique ON orders(user_id, request_id);
     CREATE UNIQUE INDEX IF NOT EXISTS orders_qris_unique ON orders(qris_id);
     CREATE UNIQUE INDEX IF NOT EXISTS orders_trx_unique ON orders(trx_id);
     CREATE INDEX IF NOT EXISTS orders_user_id_index ON orders(user_id);
+    CREATE INDEX IF NOT EXISTS orders_payment_status_index ON orders(payment_status);
     CREATE INDEX IF NOT EXISTS order_items_order_id_index ON order_items(order_id);`);
 }
-function install(app, db, auth, adminOnly) {
-  const apiKey = process.env.AXIOM_API_KEY?.trim();
-  async function provider(route, body) {
-    if (!apiKey) throw fail('Pembayaran QRIS belum tersedia. Hubungi pengelola.', 503);
-    const response = await fetch(`${BASE}${route}`, {method:body ? 'POST' : 'GET', headers:{'x-api-key':apiKey, ...(body ? {'Content-Type':'application/json'} : {})}, ...(body ? {body:JSON.stringify(body)} : {}), signal:AbortSignal.timeout(15000), redirect:'error'});
-    const result = await response.json();
-    return {ok:response.ok, result};
+
+function install(app, db, auth, adminOnly, productCacheReady = Promise.resolve(null)) {
+  const route = handler => async (req,res,next) => { try { res.set('Cache-Control','no-store'); await handler(req,res); } catch(error) { next(error); } };
+  const proofUpload = multer({storage: multer.memoryStorage(), limits: {fileSize: PROOF_MAX_BYTES, files: 1}});
+
+  async function loadSettings(client = db) {
+    const row = await client.prepare("SELECT value FROM store_settings WHERE key = 'payment'").get();
+    try { return normalizeSettings(row?.value || {}); } catch { return normalizeSettings({}); }
   }
-  async function getOrder(id, userId) {
+  async function getOrder(id, userId, client = db, lock = false) {
     if (!/^\d+$/.test(String(id)) || !Number.isSafeInteger(Number(id)) || Number(id) > 2147483647) throw fail('Pesanan tidak ditemukan.',404);
-    const order = await db.prepare(`SELECT * FROM orders WHERE id = ?${userId == null ? '' : ' AND user_id = ?'}`).get(...(userId == null ? [Number(id)] : [Number(id),userId]));
+    const order = await client.prepare(`SELECT * FROM orders WHERE id = ?${userId == null ? '' : ' AND user_id = ?'}${lock ? ' FOR UPDATE' : ''}`).get(...(userId == null ? [Number(id)] : [Number(id),userId]));
     if (!order) throw fail('Pesanan tidak ditemukan.',404);
     return order;
   }
@@ -79,42 +205,42 @@ function install(app, db, auth, adminOnly) {
     const items = await db.prepare('SELECT product_id AS id, product_name AS name, price, quantity, base_price AS "basePrice", promotion_id AS "promotionId", discount_amount AS "discountAmount" FROM order_items WHERE order_id = ? ORDER BY id').all(order.id);
     return {...publicOrder(order), items};
   }
-  async function apply(order, result) {
-    const status = verifiedPayment(order,result);
-    const expires = result.data.expires_at && Number.isFinite(Date.parse(result.data.expires_at)) ? result.data.expires_at : null;
-    return db.transaction(async tx => {
-      const current = await tx.prepare('SELECT * FROM orders WHERE id = ? FOR UPDATE').get(order.id);
-      if (current.payment_status === 'paid') return current;
-      if (current.qris_id && current.qris_id !== result.data.qris_id) throw fail('Invoice berbeda.',409);
-      if (current.payment_status === 'expired' && status === 'pending') return current;
-      if (current.trx_id && current.trx_id !== result.data.trx_id) throw fail('Referensi transaksi berbeda.',409);
-      await tx.prepare("UPDATE orders SET qris_id = ?, trx_id = ?, payment_status = ?, payment_expires_at = COALESCE(?, payment_expires_at), status = ?, payment_fee_amount = COALESCE(payment_fee_amount, ?), payment_net_amount = COALESCE(payment_net_amount, ?) WHERE id = ?").run(result.data.qris_id,result.data.trx_id,status,expires,status === 'paid' ? 'paid' : status === 'expired' ? 'expired' : 'pending',...feeSnapshot(result.data),order.id);
-      return tx.prepare('SELECT * FROM orders WHERE id = ?').get(order.id);
+  async function releaseStock(tx, orderId) {
+    await tx.prepare('UPDATE products p SET stock = p.stock + oi.quantity, updated_at = CURRENT_TIMESTAMP FROM (SELECT product_id, SUM(quantity)::int AS quantity FROM order_items WHERE order_id = ? AND product_id IS NOT NULL GROUP BY product_id) oi WHERE p.id = oi.product_id').run(orderId);
+    await tx.prepare('UPDATE orders SET stock_reserved = FALSE WHERE id = ?').run(orderId);
+  }
+  // Batalkan pesanan QRIS/Bank yang melewati batas waktu tanpa bukti bayar. Pesanan lama (gateway) tidak disentuh.
+  let lastSweep = 0;
+  async function expireOverdue(force = false) {
+    if (!force && Date.now() - lastSweep < 20000) return;
+    lastSweep = Date.now();
+    const changed = await db.transaction(async tx => {
+      const rows = await tx.prepare("UPDATE orders SET status = 'cancelled', payment_status = 'expired', cancelled_at = CURRENT_TIMESTAMP, cancel_reason = 'Batas waktu pembayaran habis.' WHERE status = 'pending' AND payment_status = 'pending' AND payment_method IN ('qris','bank') AND qris_id IS NULL AND payment_expires_at IS NOT NULL AND payment_expires_at <= CURRENT_TIMESTAMP RETURNING id, stock_reserved").all();
+      for (const row of rows) if (row.stock_reserved) await releaseStock(tx, row.id);
+      return rows.some(row => row.stock_reserved);
     });
+    const productCache = await productCacheReady;
+    if (changed && productCache) await productCache.invalidate();
   }
-  async function poll(order) {
-    if (!order.qris_id || order.payment_status === 'paid' || !apiKey) return order;
-    const claim = await db.prepare("UPDATE orders SET payment_checked_at = CURRENT_TIMESTAMP WHERE id = ? AND payment_status != 'paid' AND (payment_checked_at IS NULL OR payment_checked_at < CURRENT_TIMESTAMP - INTERVAL '15 seconds') RETURNING *").get(order.id);
-    if (!claim) return getOrder(order.id);
-    try {
-      const {ok,result} = await provider(`/check-payment?qris_id=${encodeURIComponent(claim.qris_id)}`);
-      if (ok) return await apply(claim,result);
-    } catch { /* Unknown is not proof of nonpayment; retain reservation and invoice. */ }
-    return getOrder(order.id);
+  async function cancelOrder(id, userId, reason, allowed) {
+    const result = await db.transaction(async tx => {
+      const order = await getOrder(id, userId, tx, true);
+      if (!allowed(order)) throw fail(userId == null ? 'Pesanan ini tidak dapat dibatalkan.' : 'Pesanan hanya dapat dibatalkan sebelum pembayaran dikirim. Hubungi admin bila perlu bantuan.',409);
+      await tx.prepare("UPDATE orders SET status = 'cancelled', payment_status = CASE WHEN payment_status = 'paid' THEN 'paid' ELSE 'cancelled' END, cancelled_at = CURRENT_TIMESTAMP, cancel_reason = ? WHERE id = ?").run(reason, order.id);
+      if (order.stock_reserved) await releaseStock(tx, order.id);
+      return { order: await tx.prepare('SELECT * FROM orders WHERE id = ?').get(order.id), stockRestored: order.stock_reserved };
+    });
+    const productCache = await productCacheReady;
+    if (result.stockRestored && productCache) await productCache.invalidate();
+    return result.order;
   }
-  const route = handler => async (req,res,next) => { try { res.set('Cache-Control','no-store'); await handler(req,res); } catch(error) { next(error); } };
-  app.get('/api/payments/reconcile',route(async (req,res) => {
-    const secret = process.env.CRON_SECRET;
-    const supplied = req.headers.authorization || '';
-    const expected = `Bearer ${secret || ''}`;
-    if (!secret || Buffer.byteLength(supplied) !== Buffer.byteLength(expected) || !crypto.timingSafeEqual(Buffer.from(supplied),Buffer.from(expected))) throw fail('Autentikasi diperlukan.',401);
-    const orders = await db.prepare("SELECT * FROM orders WHERE qris_id IS NOT NULL AND payment_status != 'paid' AND (payment_checked_at IS NULL OR payment_checked_at < CURRENT_TIMESTAMP - INTERVAL '15 seconds') ORDER BY payment_checked_at ASC NULLS FIRST, id LIMIT 10").all();
-    await Promise.all(orders.map(poll));
-    res.json({checked:orders.length});
-  }));
+
+  app.get('/api/payment-methods', route(async (_req,res) => res.json(publicSettings(await loadSettings()))));
+
   app.post('/api/orders',auth(),route(async (req,res) => {
     const input = normalizeCheckout(req.body);
     const hash = crypto.createHash('sha256').update(JSON.stringify(input)).digest('hex');
+    await expireOverdue();
     let created = false;
     const order = await db.transaction(async tx => {
       // Serialize submissions for this customer, including concurrent identical request IDs.
@@ -124,12 +250,13 @@ function install(app, db, auth, adminOnly) {
         if (existing.request_hash !== hash) throw fail('requestId sudah digunakan dengan rincian berbeda.',409);
         return existing;
       }
-      if (!apiKey) throw fail('Pembayaran QRIS belum tersedia. Hubungi pengelola.',503);
+      const settings = await loadSettings(tx);
+      if (!methodAvailability(settings)[input.paymentMethod]) throw fail(`Metode ${METHOD_LABELS[input.paymentMethod]} sedang tidak tersedia. Pilih metode lain.`,409);
       const products = [];
       let total = 0;
       for (const item of input.items) {
         const product = await tx.prepare('SELECT * FROM products WHERE id = ? FOR UPDATE').get(item.id);
-        if (!product || product.stock < item.quantity) throw fail('Produk tidak tersedia atau stok tidak mencukupi.',409);
+        if (!product || product.stock < item.quantity) throw fail(`Stok ${product ? product.name : 'produk'} tidak mencukupi.`,409);
         products.push({...item,product});
       }
       const promotions = await commerce.loadPromotions(tx), now = new Date();
@@ -137,8 +264,11 @@ function install(app, db, auth, adminOnly) {
         item.pricing = commerce.priceProduct(item.product,promotions,now);
         total += item.pricing.price * item.quantity;
       }
-      if (!Number.isSafeInteger(total) || total < 1 || total > 10000000) throw fail('Total QRIS harus Rp1 sampai Rp10.000.000.');
-      const saved = await tx.prepare("INSERT INTO orders (user_id,customer_name,email,address,city,country,zip_code,telephone,payment_method,notes,total,request_id,request_hash,payment_status,stock_reserved) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'unknown',TRUE)").run(req.user.id,input.customerName,input.email,input.address,input.city,input.country,input.zipCode,input.telephone,'qris',input.notes,total,input.requestId,hash);
+      if (!Number.isSafeInteger(total) || total < 1 || total > MAX_TOTAL) throw fail('Total pesanan di luar batas yang diizinkan.');
+      if (input.paymentMethod === 'cod' && settings.cod.maxTotal > 0 && total > settings.cod.maxTotal) throw fail(`COD hanya untuk total maksimal Rp${new Intl.NumberFormat('id-ID').format(settings.cod.maxTotal)}. Pilih QRIS atau Transfer Bank.`,409);
+      const cod = input.paymentMethod === 'cod';
+      const expires = cod ? null : new Date(Date.now() + settings.windowHours * 3600000).toISOString();
+      const saved = await tx.prepare("INSERT INTO orders (user_id,customer_name,email,address,city,country,zip_code,telephone,payment_method,notes,total,request_id,request_hash,payment_status,payment_expires_at,status,stock_reserved) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',TRUE)").run(req.user.id,input.customerName,input.email,input.address,input.city,input.country,input.zipCode,input.telephone,input.paymentMethod,input.notes,total,input.requestId,hash,cod ? 'cod' : 'pending',expires);
       for (const item of products) {
         await tx.prepare('INSERT INTO order_items (order_id,product_id,product_name,price,quantity,base_price,promotion_id,discount_amount) VALUES (?,?,?,?,?,?,?,?)').run(saved.lastInsertRowid,item.id,item.product.name,item.pricing.price,item.quantity,item.pricing.basePrice,item.pricing.promotionId,item.pricing.discountAmount);
         await tx.prepare('UPDATE products SET stock = stock - ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(item.quantity,item.id);
@@ -146,31 +276,55 @@ function install(app, db, auth, adminOnly) {
       created = true;
       return tx.prepare('SELECT * FROM orders WHERE id = ?').get(saved.lastInsertRowid);
     });
-    if (!created) return res.json(await present(await poll(order)));
-    // Durable unknown precedes network I/O. A crash or timeout must NEVER retry create.
-    let response;
-    try { response = await provider('/create-qris',{amount:order.total}); } catch { return res.status(201).json(await present(order)); }
-    const data = response.result?.data;
-    if (typeof data?.qris_id === 'string' && data.qris_id.length > 0 && data.qris_id.length <= 200) {
-      await db.prepare('UPDATE orders SET qris_id = ?, trx_id = COALESCE(trx_id, ?) WHERE id = ? AND (qris_id IS NULL OR qris_id = ?)').run(data.qris_id,typeof data.trx_id === 'string' && data.trx_id.length <= 200 ? data.trx_id : null,order.id,data.qris_id);
-      order.qris_id = data.qris_id;
-      if (response.ok && response.result.success === true && data.amount === order.total && typeof data.trx_id === 'string' && data.trx_id && data.status === 'PENDING' && Number.isFinite(Date.parse(data.expires_at))) {
-        await db.prepare("UPDATE orders SET trx_id = ?, payment_status = 'pending', payment_expires_at = ?, payment_fee_amount = ?, payment_net_amount = ? WHERE id = ? AND payment_status = 'unknown' AND qris_id = ?").run(data.trx_id,data.expires_at,...feeSnapshot(data),order.id,data.qris_id);
-      }
-    }
-    if (!response.ok || response.result?.success !== true) throw fail('Pembuatan QRIS ditolak oleh provider.',502);
-    res.status(201).json(await present(await getOrder(order.id)));
+    const productCache = await productCacheReady;
+    if (created && productCache) await productCache.invalidate();
+    res.status(created ? 201 : 200).json(await present(order));
   }));
+
   app.get('/api/orders',auth(),route(async (req,res) => {
+    await expireOverdue();
     const orders = await db.prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY id DESC').all(req.user.id);
     res.json({orders:await Promise.all(orders.map(present))});
   }));
-  app.get('/api/orders/:id/payment',auth(),route(async (req,res) => res.json(await present(await poll(await getOrder(req.params.id,req.user.id))))));
+  const customerOrder = route(async (req,res) => { await expireOverdue(); res.json(await present(await getOrder(req.params.id,req.user.id))); });
+  app.get('/api/orders/:id',auth(),customerOrder);
+  app.get('/api/orders/:id/payment',auth(),customerOrder);
+
+  app.post('/api/orders/:id/proof',auth(),(req,res,next) => proofUpload.single('proof')(req,res,error => error ? next(error.code === 'LIMIT_FILE_SIZE' ? fail('Ukuran bukti pembayaran maksimal 4 MB.',413) : fail('Unggahan bukti pembayaran tidak valid.')) : next()),route(async (req,res) => {
+    if (!req.file) throw fail('Pilih foto atau screenshot bukti pembayaran (JPG, PNG, atau WEBP).');
+    const mime = detectImage(req.file.buffer);
+    if (!mime) throw fail('File bukti harus berupa gambar JPG, PNG, atau WEBP.');
+    await expireOverdue(true);
+    const updated = await db.transaction(async tx => {
+      const order = await getOrder(req.params.id,req.user.id,tx,true);
+      if (!['qris','bank'].includes(order.payment_method) || order.qris_id) throw fail('Pesanan ini tidak memerlukan bukti pembayaran.',409);
+      if (order.status !== 'pending' || !['pending','review'].includes(order.payment_status)) throw fail('Bukti pembayaran tidak dapat diunggah untuk status pesanan saat ini.',409);
+      await tx.prepare('INSERT INTO payment_proofs (order_id,mime,size,data) VALUES (?,?,?,?) ON CONFLICT (order_id) DO UPDATE SET mime = EXCLUDED.mime, size = EXCLUDED.size, data = EXCLUDED.data, created_at = CURRENT_TIMESTAMP RETURNING order_id').get(order.id,mime,req.file.size,req.file.buffer);
+      return tx.prepare("UPDATE orders SET payment_status = 'review', payment_proof_at = CURRENT_TIMESTAMP, payment_note = '' WHERE id = ? RETURNING *").get(order.id);
+    });
+    res.json(await present(updated));
+  }));
+  const proofImage = admin => route(async (req,res) => {
+    const order = await getOrder(req.params.id, admin ? null : req.user.id);
+    const proof = await db.prepare('SELECT mime, data FROM payment_proofs WHERE order_id = ?').get(order.id);
+    if (!proof) throw fail('Bukti pembayaran belum diunggah.',404);
+    res.set({'Content-Type':proof.mime,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Disposition':`inline; filename="bukti-pesanan-${order.id}"`});
+    res.send(proof.data);
+  });
+  app.get('/api/orders/:id/proof',auth(),proofImage(false));
+  app.post('/api/orders/:id/cancel',auth(),route(async (req,res) => {
+    const order = await cancelOrder(req.params.id, req.user.id, 'Dibatalkan oleh pelanggan.', o => o.status === 'pending' && ['pending','cod'].includes(o.payment_status) && !o.qris_id);
+    res.json(await present(order));
+  }));
+
   async function orderList(query, userId) {
+    await expireOverdue();
     const page = commerce.paging(query), params = [], conditions = [];
     if (userId != null) { conditions.push('user_id = ?'); params.push(userId); }
     if (query.search) { conditions.push('(customer_name ILIKE ? OR email ILIKE ? OR id::text ILIKE ? OR tracking_number ILIKE ?)'); const value = `%${query.search}%`; params.push(value,value,value,value); }
     if (query.status) { conditions.push('status = ?'); params.push(String(query.status)); }
+    if (query.paymentStatus) { conditions.push('payment_status = ?'); params.push(String(query.paymentStatus)); }
+    if (query.paymentMethod) { conditions.push('payment_method = ?'); params.push(String(query.paymentMethod)); }
     const where = conditions.length ? ' WHERE '+conditions.join(' AND ') : '';
     const count = await db.prepare('SELECT COUNT(*)::int AS total FROM orders'+where).get(...params);
     const orders = await db.prepare('SELECT * FROM orders'+where+' ORDER BY id DESC LIMIT ? OFFSET ?').all(...params,page.limit,page.offset);
@@ -178,6 +332,8 @@ function install(app, db, auth, adminOnly) {
   }
   app.get('/api/admin/orders',auth(),adminOnly,route(async (req,res) => res.json(await orderList(req.query))));
   app.get('/api/admin/orders/:id',auth(),adminOnly,route(async (req,res) => res.json(await present(await getOrder(req.params.id)))));
+  app.get('/api/admin/orders/:id/payment',auth(),adminOnly,route(async (req,res) => res.json(await present(await getOrder(req.params.id)))));
+  app.get('/api/admin/orders/:id/proof',auth(),adminOnly,proofImage(true));
   app.get('/api/admin/customers',auth(),adminOnly,route(async (req,res) => {
     const page = commerce.paging(req.query), params = [], search = req.query.search ? ' AND (u.name ILIKE ? OR u.email ILIKE ?)' : '';
     if (search) params.push(`%${req.query.search}%`,`%${req.query.search}%`);
@@ -190,31 +346,54 @@ function install(app, db, auth, adminOnly) {
     if (!customer) throw fail('Pelanggan tidak ditemukan.',404);
     res.json({customer,...await orderList(req.query,customer.id)});
   }));
-  app.get('/api/admin/orders/:id/payment',auth(),adminOnly,route(async (req,res) => res.json(await present(await poll(await getOrder(req.params.id))))));
-  app.patch('/api/admin/orders/:id',auth(),adminOnly,route(async (req,res) => {
-    const transitions = {paid:'processing',processing:'shipped',shipped:'completed'};
-    if (!['processing','shipped','completed'].includes(req.body.status)) throw fail('Status pemenuhan tidak valid.');
+
+  // Verifikasi pembayaran manual oleh admin.
+  app.post('/api/admin/orders/:id/payment',auth(),adminOnly,route(async (req,res) => {
+    const action = req.body?.action;
+    if (!['confirm','reject'].includes(action)) throw fail('Aksi verifikasi tidak valid.');
+    const note = clean(String(req.body?.note ?? ''), 300);
+    if (note == null) throw fail('Catatan terlalu panjang atau tidak valid.');
+    const settings = await loadSettings();
     const updated = await db.transaction(async tx => {
-      const order = await tx.prepare('SELECT * FROM orders WHERE id = ? FOR UPDATE').get(commerce.integer(req.params.id));
-      if (!order) throw fail('Pesanan tidak ditemukan.',404);
-      if (order.payment_status !== 'paid' || (order.status !== req.body.status && transitions[order.status] !== req.body.status)) throw fail('Hanya pesanan lunas yang dapat diproses berurutan.',409);
-      const carrier = req.body.carrier ?? order.carrier, trackingNumber = req.body.trackingNumber ?? order.tracking_number;
-      if (typeof carrier !== 'string' || carrier.length > 120 || /[\x00-\x1f\x7f]/.test(carrier) || typeof trackingNumber !== 'string' || trackingNumber.length > 120 || /[\x00-\x1f\x7f]/.test(trackingNumber)) throw fail('Kurir atau resi tidak valid.');
-      if (['shipped','completed'].includes(req.body.status) && (!carrier.trim() || !/^[A-Za-z0-9][A-Za-z0-9 ._\/-]{0,119}$/.test(trackingNumber.trim()))) throw fail('Kurir dan nomor resi valid wajib diisi.');
-      return tx.prepare('UPDATE orders SET status = ?,carrier = ?,tracking_number = ? WHERE id = ? RETURNING *').get(req.body.status,carrier.trim(),trackingNumber.trim(),order.id);
+      const order = await getOrder(req.params.id,null,tx,true);
+      if (!['qris','bank'].includes(order.payment_method) || order.status !== 'pending' || !['pending','review'].includes(order.payment_status)) throw fail('Pesanan ini tidak sedang menunggu verifikasi pembayaran.',409);
+      if (action === 'confirm') return tx.prepare("UPDATE orders SET payment_status = 'paid', status = 'paid', paid_at = CURRENT_TIMESTAMP, payment_note = ? WHERE id = ? RETURNING *").get(note,order.id);
+      if (order.payment_status !== 'review') throw fail('Belum ada bukti pembayaran untuk ditolak.',409);
+      if (!note) throw fail('Tuliskan alasan penolakan agar pelanggan tahu apa yang harus diperbaiki.');
+      const expires = new Date(Math.max(Date.now() + settings.windowHours * 3600000, new Date(order.payment_expires_at || 0).getTime())).toISOString();
+      return tx.prepare("UPDATE orders SET payment_status = 'pending', payment_note = ?, payment_expires_at = ? WHERE id = ? RETURNING *").get(note,expires,order.id);
     });
     res.json(await present(updated));
   }));
-  app.post('/api/admin/orders/:id/payment/reconcile',auth(),adminOnly,route(async (req,res) => {
-    const order = await getOrder(req.params.id);
-    const qrisId = req.body.qrisId;
-    if (typeof qrisId !== 'string' || !/^[A-Za-z0-9_-]{1,200}$/.test(qrisId)) throw fail('ID invoice tidak valid.');
-    if (order.qris_id && order.qris_id !== qrisId) throw fail('Invoice pesanan tidak boleh diganti.',409);
-    const {ok,result} = await provider(`/check-payment?qris_id=${encodeURIComponent(qrisId)}`);
-    if (!ok) throw fail('Invoice belum dapat diverifikasi.',502);
-    // An operator must identify the original invoice in Axiom, never match amount alone.
-    if (!order.qris_id && req.body.confirmOriginalInvoice !== true) throw fail('Konfirmasi invoice asli diperlukan.');
-    res.json(await present(await apply({...order,qris_id:qrisId},result)));
+  app.post('/api/admin/orders/:id/cancel',auth(),adminOnly,route(async (req,res) => {
+    const reason = clean(String(req.body?.reason ?? ''), 300);
+    if (!reason) throw fail('Alasan pembatalan wajib diisi.');
+    const order = await cancelOrder(req.params.id, null, reason, o => ['pending','paid','processing'].includes(o.status));
+    res.json(await present(order));
+  }));
+  app.patch('/api/admin/orders/:id',auth(),adminOnly,route(async (req,res) => {
+    if (!['processing','shipped','completed'].includes(req.body?.status)) throw fail('Status pemenuhan tidak valid.');
+    const updated = await db.transaction(async tx => {
+      const order = await tx.prepare('SELECT * FROM orders WHERE id = ? FOR UPDATE').get(commerce.integer(req.params.id));
+      if (!order) throw fail('Pesanan tidak ditemukan.',404);
+      const cod = order.payment_status === 'cod';
+      const transitions = cod ? {pending:'processing',processing:'shipped',shipped:'completed'} : {paid:'processing',processing:'shipped',shipped:'completed'};
+      if ((!cod && order.payment_status !== 'paid') || (order.status !== req.body.status && transitions[order.status] !== req.body.status)) throw fail(cod ? 'Pesanan COD diproses berurutan: konfirmasi → kirim → selesai.' : 'Hanya pesanan lunas yang dapat diproses berurutan.',409);
+      const carrier = req.body.carrier ?? order.carrier, trackingNumber = req.body.trackingNumber ?? order.tracking_number;
+      if (typeof carrier !== 'string' || carrier.length > 120 || /[\x00-\x1f\x7f]/.test(carrier) || typeof trackingNumber !== 'string' || trackingNumber.length > 120 || /[\x00-\x1f\x7f]/.test(trackingNumber)) throw fail('Kurir atau resi tidak valid.');
+      if (['shipped','completed'].includes(req.body.status) && (!carrier.trim() || !/^[A-Za-z0-9][A-Za-z0-9 ._\/-]{0,119}$/.test(trackingNumber.trim()))) throw fail('Kurir dan nomor resi valid wajib diisi.');
+      const settle = cod && req.body.status === 'completed';
+      return tx.prepare(`UPDATE orders SET status = ?, carrier = ?, tracking_number = ?${settle ? ", payment_status = 'paid', paid_at = CURRENT_TIMESTAMP" : ''} WHERE id = ? RETURNING *`).get(req.body.status,carrier.trim(),trackingNumber.trim(),order.id);
+    });
+    res.json(await present(updated));
+  }));
+
+  app.get('/api/admin/payment-settings',auth(),adminOnly,route(async (_req,res) => res.json(await loadSettings())));
+  app.put('/api/admin/payment-settings',auth(),adminOnly,route(async (req,res) => {
+    const settings = normalizeSettings(req.body, await loadSettings());
+    await db.prepare("INSERT INTO store_settings (key,value,updated_at) VALUES ('payment', ?::jsonb, CURRENT_TIMESTAMP) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = CURRENT_TIMESTAMP RETURNING key").get(JSON.stringify(settings));
+    res.json(settings);
   }));
 }
-module.exports = {migrate,install,normalizeCheckout,verifiedPayment,publicOrder};
+
+module.exports = {migrate,install,normalizeCheckout,normalizeSettings,publicSettings,publicOrder,detectImage,METHODS,DEFAULT_SETTINGS};

@@ -137,6 +137,7 @@
     write(cartKey, cart);
     updateBadges();
     refreshCart();
+    window.FalstoreAnalytics?.trackAddToCart(product, quantity);
     notice(product.name + " ditambahkan ke keranjang");
   };
   const addWishlist = (product) => {
@@ -144,6 +145,7 @@
     if (!list.some((p) => p.id === product.id)) {
       list.push(product);
       write(wishKey, list);
+      window.FalstoreAnalytics?.trackWishlist(product);
       notice(product.name + " disimpan di daftar keinginan");
     } else notice("Produk sudah ada di daftar keinginan");
     updateBadges();
@@ -153,17 +155,15 @@
     const cart = read(cartKey),
       target = document.querySelector("main .row");
     if (!target) return;
-    const total = cart.reduce((n, item) => n + item.price * item.qty, 0);
-    const lines = cart.length
-      ? cart
-          .map(
-            (item) =>
-              `<div class="product-widget"><div class="product-img"><img src="${escapeHtml(item.image)}" alt="${escapeHtml(item.name)}"></div><div class="product-body"><h3 class="product-name"><a href="product.html?id=${encodeURIComponent(item.id)}">${escapeHtml(item.name)}</a></h3><h4 class="product-price">${money(item.price)}</h4><label>Jumlah <input class="cart-quantity" aria-label="Jumlah ${escapeHtml(item.name)}" type="number" min="1" max="99" value="${escapeHtml(item.qty)}" data-id="${escapeHtml(item.id)}" style="width:65px;margin:8px"></label><button class="primary-btn falstore-remove" data-id="${escapeHtml(item.id)}">Hapus</button></div></div>`,
-          )
-          .join("")
-      : '<p>Keranjang Anda masih kosong. <a href="store.html">Mulai belanja</a>.</p>';
-    target.innerHTML = `<div class="col-md-8">${lines}</div><div class="col-md-4"><div class="order-summary"><div class="order-col"><div><strong>Total</strong></div><div><strong class="order-total">${money(total)}</strong></div></div>${cart.length ? '<a class="primary-btn order-submit" href="checkout.html">Lanjut ke Pembayaran</a>' : ""}</div></div>`;
-    if(quoteMessage){const status=document.createElement('p');status.setAttribute('role','status');status.textContent=quoteMessage;target.prepend(status);target.querySelector('.order-submit')?.setAttribute('aria-disabled','true');target.querySelector('.order-submit')?.removeAttribute('href');}
+    const total = cart.reduce((n, item) => n + item.price * item.qty, 0), count = cart.reduce((n, item) => n + item.qty, 0);
+    if (!cart.length) {
+      target.innerHTML = '<div class="col-md-12"><div class="empty-state big"><i class="fa fa-shopping-cart"></i><h3>Keranjang Anda masih kosong</h3><p>Temukan laptop, kamera, smartphone, dan aksesori terbaik di Falstore.</p><a class="primary-btn" href="store.html">Mulai Belanja</a> <a class="btn-outline" href="wishlist.html">Lihat Wishlist</a></div></div>';
+      return;
+    }
+    const lines = cart.map((item) => `<div class="cart-item"><a class="cart-item-img" href="product.html?id=${encodeURIComponent(item.id)}"><img src="${escapeHtml(item.image)}" alt="${escapeHtml(item.name)}"></a><div class="cart-item-info"><a class="cart-item-name" href="product.html?id=${encodeURIComponent(item.id)}">${escapeHtml(item.name)}</a><span class="cart-item-unit">${money(item.price)} / unit</span>${item.stock != null && item.stock <= 5 ? `<span class="cart-item-stock">Sisa ${escapeHtml(item.stock)} stok</span>` : ''}</div><div class="qty-stepper"><button type="button" class="qty-dec" aria-label="Kurangi">−</button><input class="cart-quantity" aria-label="Jumlah ${escapeHtml(item.name)}" type="number" min="1" max="99" value="${escapeHtml(item.qty)}" data-id="${escapeHtml(item.id)}"><button type="button" class="qty-inc" aria-label="Tambah">+</button></div><strong class="cart-item-total">${money(item.price * item.qty)}</strong><button class="icon-btn falstore-remove" data-id="${escapeHtml(item.id)}" aria-label="Hapus ${escapeHtml(item.name)}" title="Hapus"><i class="fa fa-trash-o"></i></button></div>`).join("");
+    target.innerHTML = `<div class="col-md-8"><div class="checkout-card cart-panel"><div class="panel-head"><h3><i class="fa fa-shopping-cart"></i> Keranjang <small>(${count} barang)</small></h3><a class="link-more" href="store.html"><i class="fa fa-angle-left"></i> Lanjut belanja</a></div>${lines}</div></div><div class="col-md-4"><div class="order-details checkout-sticky"><div class="section-title text-center"><h3 class="title">Ringkasan</h3></div><div class="order-summary"><div class="order-col"><div>Subtotal (${count} barang)</div><div>${money(total)}</div></div><div class="order-col"><div>Pengiriman</div><div><strong>GRATIS</strong></div></div><div class="order-col"><div><strong>TOTAL</strong></div><div><strong class="order-total">${money(total)}</strong></div></div></div><a class="primary-btn order-submit" href="checkout.html">Lanjut ke Pembayaran <i class="fa fa-arrow-right"></i></a><div class="cart-pay-methods"><span>Metode pembayaran</span><div><b><i class="fa fa-qrcode"></i> QRIS</b><b><i class="fa fa-university"></i> Bank</b><b><i class="fa fa-money"></i> COD</b></div></div></div></div>`;
+    target.querySelectorAll('.qty-stepper').forEach(box => { const input = box.querySelector('input'); box.querySelector('.qty-dec').onclick = () => { if (Number(input.value) > 1) { input.value = Number(input.value) - 1; input.onchange(); } }; box.querySelector('.qty-inc').onclick = () => { if (Number(input.value) < 99) { input.value = Number(input.value) + 1; input.onchange(); } }; });
+    if(quoteMessage){const status=document.createElement('p');status.setAttribute('role','status');status.textContent=quoteMessage;target.prepend(status);target.querySelector('.order-submit')?.setAttribute('aria-disabled','true');target.querySelector('.order-submit')?.removeAttribute('href');status.className='checkout-alert is-info col-md-12';}
     target.querySelectorAll('.cart-quantity').forEach(input => input.onchange = () => {
       const qty = Number(input.value);
       if (!Number.isInteger(qty) || qty < 1 || qty > 99) { notice('Jumlah harus 1 sampai 99.'); renderCart(); return; }
@@ -269,6 +269,11 @@
   document.addEventListener("DOMContentLoaded", () => {
     updateBadges();
     renderCart();
+    if (location.pathname.endsWith('cart.html')) {
+      const initialCart = read(cartKey);
+      const initialTotal = initialCart.reduce((n, item) => n + item.price * item.qty, 0);
+      window.FalstoreAnalytics?.trackViewCart(initialCart, initialTotal);
+    }
     renderWishlist();
     wireForms();
     refreshCart();
